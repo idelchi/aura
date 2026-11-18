@@ -1,9 +1,9 @@
 ---
 name: Copilot-Sol
-description: Sol 6.1 coding with medium reasoning through GitHub Copilot.
+description: Sol 6.2 coding with medium reasoning through GitHub Copilot.
 model:
   provider: copilot
-  name: gpt-6.1-sol
+  name: gpt-6.2-sol
   think: medium
   context: 131072
 system: Agentic

@@ -1,9 +1,9 @@
 ---
 name: Router-Sol
-description: Sol 6.1 coding through OpenRouter with automatic reasoning and workspace tools.
+description: Sol 6.2 coding through OpenRouter with automatic reasoning and workspace tools.
 model:
   provider: openrouter
-  name: openai/gpt-6.1-sol
+  name: openai/gpt-6.2-sol
   think: auto
   context: 131072
 system: Agentic

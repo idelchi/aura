@@ -1,9 +1,9 @@
 ---
 name: Codex-Sol
-description: Sol 6.1 coding with medium reasoning through the ChatGPT subscription.
+description: Sol 6.2 coding with medium reasoning through the ChatGPT subscription.
 model:
   provider: codex
-  name: gpt-6.1-sol
+  name: gpt-6.2-sol
   think: medium
   context: 131072
 system: Agentic

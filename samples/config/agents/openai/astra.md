@@ -1,9 +1,9 @@
 ---
 name: OpenAI-Astra
-description: Astra 6 coding with medium reasoning through the OpenAI API.
+description: Astra 6.2 coding with medium reasoning through the OpenAI API.
 model:
   provider: openai
-  name: gpt-6-astra
+  name: gpt-6.2-astra
   think: medium
   context: 131072
 system: Agentic

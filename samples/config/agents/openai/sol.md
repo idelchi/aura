@@ -1,9 +1,9 @@
 ---
 name: OpenAI-Sol
-description: Sol 6.1 coding with medium reasoning through the OpenAI API.
+description: Sol 6.2 coding with medium reasoning through the OpenAI API.
 model:
   provider: openai
-  name: gpt-6.1-sol
+  name: gpt-6.2-sol
   think: medium
   context: 131072
 system: Agentic
