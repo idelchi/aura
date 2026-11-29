@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/idelchi/aura/internal/slash"
-	"github.com/idelchi/aura/internal/tmpl"
 	"github.com/idelchi/aura/internal/ui"
+	"github.com/idelchi/aura/pkg/tmpl"
 )
 
 // Replay creates the /replay command to execute commands from a YAML file.

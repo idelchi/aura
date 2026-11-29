@@ -6,8 +6,7 @@ import (
 	"text/template"
 	"text/template/parse"
 
-	sprig "github.com/go-task/slim-sprig/v3"
-
+	"github.com/idelchi/aura/pkg/tmpl"
 	"github.com/idelchi/godyl/pkg/dag"
 )
 
@@ -52,7 +51,7 @@ func (ts *TemplateSet) Validate() error {
 		// Use a dummy "include" func for parsing (the real one needs the assembled template).
 		tmpl, err := template.New(name).Funcs(template.FuncMap{
 			"include": func(string, any) (string, error) { return "", nil },
-		}).Funcs(sprig.FuncMap()).Parse(src)
+		}).Funcs(tmpl.FuncMap()).Parse(src)
 		if err != nil {
 			return fmt.Errorf("parsing template %q: %w", name, err)
 		}
@@ -100,7 +99,7 @@ func (ts *TemplateSet) Render(data any) (string, error) {
 			return buf.String(), nil
 		},
 	})
-	root.Funcs(sprig.FuncMap())
+	root.Funcs(tmpl.FuncMap())
 
 	for name, src := range ts.partials {
 		var err error

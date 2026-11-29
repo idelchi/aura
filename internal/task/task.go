@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/idelchi/aura/internal/config/inherit"
-	"github.com/idelchi/aura/internal/tmpl"
 	"github.com/idelchi/aura/pkg/llm/tool"
+	"github.com/idelchi/aura/pkg/tmpl"
 	"github.com/idelchi/aura/pkg/yamlutil"
 	"github.com/idelchi/godyl/pkg/path/files"
 

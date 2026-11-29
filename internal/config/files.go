@@ -176,6 +176,7 @@ func DiscoverPlugins(root folder.Folder) (files.Files, error) {
 // Load discovers and loads all configuration files from the specified directories.
 // Multiple homes are processed in order (e.g. global then project); later entries override earlier ones
 // via name-based dedup in each type's Load method.
+// Scoped .ignore files filter discovery independently within each config home.
 // Files with ".example." in their basename are excluded — they serve as reference documentation only.
 func (fs *Files) Load(cwd, launchDir string, homes ...string) error {
 	seen := make(map[string]bool, len(homes))
@@ -190,9 +191,13 @@ func (fs *Files) Load(cwd, launchDir string, homes ...string) error {
 		debug.Log("[config]   home %d/%d: %s", i+1, len(homes), home)
 
 		config := folder.New(home, "config")
+		discovery, err := newConfigDiscovery(config)
+		if err != nil {
+			return err
+		}
 
 		if dir := config.Join("providers"); dir.Exists() {
-			if files, err := glob.Glob(dir, "**/*.yaml"); err != nil {
+			if files, err := discovery.glob(dir, "**/*.yaml"); err != nil {
 				return fmt.Errorf("discovering providers config: %w", err)
 			} else {
 				fs.Providers = append(fs.Providers, excludeExamples(files)...)
@@ -201,7 +206,7 @@ func (fs *Files) Load(cwd, launchDir string, homes ...string) error {
 		}
 
 		if dir := config.Join("prompts"); dir.Exists() {
-			if files, err := glob.Glob(dir, "**/*.md"); err != nil {
+			if files, err := discovery.glob(dir, "**/*.md"); err != nil {
 				return fmt.Errorf("discovering prompts config: %w", err)
 			} else {
 				fs.Prompts = append(fs.Prompts, excludeExamples(files)...)
@@ -210,7 +215,7 @@ func (fs *Files) Load(cwd, launchDir string, homes ...string) error {
 		}
 
 		if dir := config.Join("modes"); dir.Exists() {
-			if files, err := glob.Glob(dir, "**/*.md"); err != nil {
+			if files, err := discovery.glob(dir, "**/*.md"); err != nil {
 				return fmt.Errorf("discovering modes config: %w", err)
 			} else {
 				fs.Modes = append(fs.Modes, excludeExamples(files)...)
@@ -219,7 +224,7 @@ func (fs *Files) Load(cwd, launchDir string, homes ...string) error {
 		}
 
 		if dir := config.Join("agents"); dir.Exists() {
-			if files, err := glob.Glob(dir, "**/*.md"); err != nil {
+			if files, err := discovery.glob(dir, "**/*.md"); err != nil {
 				return fmt.Errorf("discovering agents config: %w", err)
 			} else {
 				fs.Agents = append(fs.Agents, excludeExamples(files)...)
@@ -228,7 +233,7 @@ func (fs *Files) Load(cwd, launchDir string, homes ...string) error {
 		}
 
 		if dir := config.Join("sandbox"); dir.Exists() {
-			if files, err := glob.Glob(dir, "**/*.yaml"); err != nil {
+			if files, err := discovery.glob(dir, "**/*.yaml"); err != nil {
 				return fmt.Errorf("discovering sandbox config: %w", err)
 			} else {
 				fs.Features = append(fs.Features, excludeExamples(files)...)
@@ -237,7 +242,7 @@ func (fs *Files) Load(cwd, launchDir string, homes ...string) error {
 		}
 
 		if dir := config.Join("mcp"); dir.Exists() {
-			if files, err := glob.Glob(dir, "**/*.yaml"); err != nil {
+			if files, err := discovery.glob(dir, "**/*.yaml"); err != nil {
 				return fmt.Errorf("discovering mcp config: %w", err)
 			} else {
 				fs.MCP = append(fs.MCP, excludeExamples(files)...)
@@ -246,7 +251,7 @@ func (fs *Files) Load(cwd, launchDir string, homes ...string) error {
 		}
 
 		if dir := config.Join("features"); dir.Exists() {
-			if files, err := glob.Glob(dir, "**/*.yaml"); err != nil {
+			if files, err := discovery.glob(dir, "**/*.yaml"); err != nil {
 				return fmt.Errorf("discovering features config: %w", err)
 			} else {
 				fs.Features = append(fs.Features, excludeExamples(files)...)
@@ -255,7 +260,7 @@ func (fs *Files) Load(cwd, launchDir string, homes ...string) error {
 		}
 
 		if cmdsDir := config.Join("commands"); cmdsDir.Exists() {
-			if files, err := glob.Glob(cmdsDir, "**/*.md"); err != nil {
+			if files, err := discovery.glob(cmdsDir, "**/*.md"); err != nil {
 				return fmt.Errorf("discovering commands config: %w", err)
 			} else {
 				fs.Commands = append(fs.Commands, excludeExamples(files)...)
@@ -273,7 +278,7 @@ func (fs *Files) Load(cwd, launchDir string, homes ...string) error {
 		}
 
 		if toolsDir := config.Join("tools"); toolsDir.Exists() {
-			if files, err := glob.Glob(toolsDir, "**/*.yaml"); err != nil {
+			if files, err := discovery.glob(toolsDir, "**/*.yaml"); err != nil {
 				return fmt.Errorf("discovering tools config: %w", err)
 			} else {
 				fs.Tools = append(fs.Tools, excludeExamples(files)...)
@@ -282,7 +287,7 @@ func (fs *Files) Load(cwd, launchDir string, homes ...string) error {
 		}
 
 		if dir := config.Join("hooks"); dir.Exists() {
-			if files, err := glob.Glob(dir, "**/*.yaml"); err != nil {
+			if files, err := discovery.glob(dir, "**/*.yaml"); err != nil {
 				return fmt.Errorf("discovering hooks config: %w", err)
 			} else {
 				fs.Hooks = append(fs.Hooks, excludeExamples(files)...)
@@ -291,7 +296,7 @@ func (fs *Files) Load(cwd, launchDir string, homes ...string) error {
 		}
 
 		if dir := config.Join("lsp"); dir.Exists() {
-			if files, err := glob.Glob(dir, "**/*.yaml"); err != nil {
+			if files, err := discovery.glob(dir, "**/*.yaml"); err != nil {
 				return fmt.Errorf("discovering lsp config: %w", err)
 			} else {
 				fs.LSP = append(fs.LSP, excludeExamples(files)...)
@@ -300,7 +305,7 @@ func (fs *Files) Load(cwd, launchDir string, homes ...string) error {
 		}
 
 		if tasksDir := config.Join("tasks"); tasksDir.Exists() {
-			if files, err := glob.Glob(tasksDir, "**/*.yaml"); err != nil {
+			if files, err := discovery.glob(tasksDir, "**/*.yaml"); err != nil {
 				return fmt.Errorf("discovering tasks config: %w", err)
 			} else {
 				fs.Tasks = append(fs.Tasks, excludeExamples(files)...)
@@ -309,7 +314,7 @@ func (fs *Files) Load(cwd, launchDir string, homes ...string) error {
 		}
 
 		if dir := config.Join("rules"); dir.Exists() {
-			if files, err := glob.Glob(dir, "**/*.yaml"); err != nil {
+			if files, err := discovery.glob(dir, "**/*.yaml"); err != nil {
 				return fmt.Errorf("discovering rules config: %w", err)
 			} else {
 				fs.Rules = append(fs.Rules, excludeExamples(files)...)

@@ -23,7 +23,8 @@ inherit: [Base] # Parent prompts — bodies concatenated in order.
 
 ## Template Variables
 
-The body is rendered as a Go template before being sent to the LLM. Sprig functions are available.
+The body is rendered as a Go template before being sent to the LLM. Slim-Sprig functions, `readFile`, `fromYaml`
+and `shellQuote` are available; see [external YAML data](../commands/task#external-yaml-data) for file lookup examples.
 
 | Variable                     | Description                                   |
 | ---------------------------- | --------------------------------------------- |

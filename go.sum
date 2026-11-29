@@ -235,6 +235,8 @@ github.com/hexops/gotextdiff v1.0.3 h1:gitA9+qJrrTCsiCl7+kh75nPqQt1cx4ZkudSTLoUq
 github.com/hexops/gotextdiff v1.0.3/go.mod h1:pSWU5MAI3yDq+fZBTazCSJysOMbxWL1BSow5/V2vxeg=
 github.com/idelchi/go-gitignore v0.0.3 h1:A0+HX0ivogN/QARPE4uy5fE/5MHTknNua46aFqJbh/Y=
 github.com/idelchi/go-gitignore v0.0.3/go.mod h1:hjk9ni2UrSV7L1dk80MeEo/NNVWlrBSnU7v7IIkbFL8=
+github.com/idelchi/go-gitignore v0.1.0 h1:yiwG6bND8i3yvd+jx2Fvd3j0SqS78/k3vM+0TnAuvP0=
+github.com/idelchi/go-gitignore v0.1.0/go.mod h1:fr3ydwtindAiDb/+zxHyDaDMttotaEytQzFM7f4gWW0=
 github.com/idelchi/godyl v0.2.3 h1:y2YrJCVV1N/qnDKIFY6Qcc2GV0PJLzNb4qJsMBRHgrY=
 github.com/idelchi/godyl v0.2.3/go.mod h1:cJMr8QqHC9ajDMD6wExanoEiSC2WncPy4itNRbx3uVs=
 github.com/invopop/jsonschema v0.14.0 h1:MHQqLhvpNUZfw+hM3AZDYK7jxO8FZoQeQM77g8iyZjg=

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"text/template"
 
-	sprig "github.com/go-task/slim-sprig/v3"
+	"github.com/idelchi/aura/pkg/tmpl"
 )
 
 // Prompt represents a text prompt with support for templating and composition.
@@ -23,7 +23,7 @@ func (p Prompt) String() string {
 
 // Render executes the prompt as a Go template with the given data.
 func (p Prompt) Render(data any) (Prompt, error) {
-	tmpl, err := template.New("prompt").Funcs(sprig.FuncMap()).Option("missingkey=error").Parse(p.String())
+	tmpl, err := template.New("prompt").Funcs(tmpl.FuncMap()).Option("missingkey=error").Parse(p.String())
 	if err != nil {
 		return "", err
 	}

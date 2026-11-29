@@ -154,6 +154,47 @@ challenge:
 aura --set MODEL=qwen3:14b tasks run challenge
 ```
 
+### External YAML data
+
+`readFile` reads a text file; `fromYaml` decodes its contents using Aura's YAML library. Combine these with
+Slim-Sprig's `dig` to select data for the current iteration:
+
+```yaml
+checks:
+  foreach:
+    shell: printf '%s\n' media/player apps/worker
+  commands:
+    - |
+      Assess $[[ .Item ]].
+      $[[ $rules := readFile (printf "%s/config/tasks/data/rules.yaml" .Config.Source) | fromYaml ]]
+      $[[ with dig (dir .Item) (base .Item) "" $rules ]]
+      Accepted conditions for this item:
+      $[[ . ]]
+      $[[ end ]]
+```
+
+The separate `config/tasks/data/rules.yaml` contains ordinary YAML with string keys:
+
+```yaml
+media:
+  player: |
+    A scan warning is accepted only when the same scan subsequently completes.
+apps:
+  worker: |
+    A retry is accepted only when the failed operation subsequently succeeds.
+```
+
+Missing keys return the supplied default, so unrelated iterations receive no extra instructions. File and YAML errors
+stop rendering; decoded text is data, not another template. `fromYaml` also supports lists and scalar values; choose
+matching template operations for their types. `dig` expects nested string-keyed maps.
+
+Relative file paths use the current working directory. This example anchors the path to `.Config.Source`, the selected
+agent's configuration home. Add `/tasks/data/` to `config/.ignore` so data files are excluded from task discovery.
+`readFile` reads when the template executes, so use `$[[ ]]` for runtime data.
+
+The functions are also available in prompt templates and Bash rewrites. Go callers can reuse
+`github.com/idelchi/aura/pkg/tmpl.FuncMap()` with `text/template`, or use `tmpl.Expand` directly.
+
 {% endraw %}
 
 ## Session Continuity

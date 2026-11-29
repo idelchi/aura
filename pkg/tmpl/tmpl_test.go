@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/idelchi/aura/internal/tmpl"
+	"github.com/idelchi/aura/pkg/tmpl"
 )
 
 // writeFile is a test helper that writes content to a file in dir and returns the path.

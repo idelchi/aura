@@ -5,9 +5,6 @@ import (
 	"fmt"
 	"text/template"
 
-	sprig "github.com/go-task/slim-sprig/v3"
-	"mvdan.cc/sh/v3/syntax"
-
 	"github.com/idelchi/godyl/pkg/path/file"
 
 	"go.yaml.in/yaml/v4"
@@ -39,12 +36,11 @@ func parse(data []byte, vars map[string]string) ([]string, error) {
 	return r, nil
 }
 
-// Expand executes data as a Go template with sprig functions and the supplied context.
+// Expand executes data as a Go template with FuncMap and the supplied context.
 // The context may be a variable map or structured runtime data. Use {{ env "VAR" }} for env vars.
 func Expand(data []byte, vars any) ([]byte, error) {
 	tmpl, err := template.New("tmpl").
-		Funcs(sprig.FuncMap()).
-		Funcs(template.FuncMap{"shellQuote": shellQuote}).
+		Funcs(FuncMap()).
 		Option("missingkey=zero").
 		Parse(string(data))
 	if err != nil {
@@ -58,9 +54,4 @@ func Expand(data []byte, vars any) ([]byte, error) {
 	}
 
 	return buf.Bytes(), nil
-}
-
-// shellQuote preserves a template value as one literal word in the task shell.
-func shellQuote(value string) (string, error) {
-	return syntax.Quote(value, syntax.LangBash)
 }

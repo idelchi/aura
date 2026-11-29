@@ -18,6 +18,7 @@ aura init
 ```
 .aura/
 ├── config/
+│   ├── .ignore           # Optional gitignore patterns for configuration discovery
 │   ├── agents/           # Agent definitions (Markdown + YAML frontmatter)
 │   │   └── features/     # Hidden agents used by internal features (e.g. embeddings, guardrail)
 │   ├── commands/         # Custom slash commands (Markdown + YAML frontmatter)
@@ -44,6 +45,28 @@ aura init
 ```
 
 Files under each config type (e.g. `agents/`, `prompts/`) are loaded recursively — subfolder organization does not affect loading.
+
+## Discovery Exclusions
+
+Place gitignore-style patterns in `.aura/config/.ignore` to exclude files or directories from configuration discovery.
+Nested `.ignore` files are supported. Patterns are relative to the directory containing their `.ignore`; deeper rules
+win over ancestor rules. An excluded directory is not entered, so a child `.ignore` cannot re-include files inside it.
+
+```gitignore
+# Keep task data beside the tasks that use it.
+/tasks/data/
+
+# Ignore draft prompts, except this one.
+/prompts/draft*.md
+!/prompts/draftready.md
+```
+
+Each configuration home is filtered independently before normal configuration layering. Global exclusions do not apply
+to project or additional `--config` homes. Excluding a project definition can reveal the same-named global definition;
+it does not disable that name across all homes.
+
+Matching uses `go-gitignore`, including directory patterns, comments and `!` negation. The existing `.example.` filename
+exemption still applies. An unreadable `.ignore` in a directory being discovered is a configuration error.
 
 ## Name Resolution
 

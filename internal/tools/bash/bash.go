@@ -14,12 +14,12 @@ import (
 	"time"
 
 	"github.com/MakeNowJust/heredoc/v2"
-	sprig "github.com/go-task/slim-sprig/v3"
 
 	"github.com/idelchi/aura/internal/config"
 	"github.com/idelchi/aura/internal/debug"
 	"github.com/idelchi/aura/internal/task"
 	"github.com/idelchi/aura/pkg/llm/tool"
+	"github.com/idelchi/aura/pkg/tmpl"
 	"github.com/idelchi/godyl/pkg/env"
 	"github.com/idelchi/godyl/pkg/path/file"
 
@@ -209,7 +209,7 @@ func (t *Tool) Execute(ctx context.Context, args map[string]any) (string, error)
 	if t.Rewrite != "" {
 		data := struct{ Command string }{command}
 
-		tmpl, err := template.New("rewrite").Funcs(sprig.FuncMap()).Parse(t.Rewrite)
+		tmpl, err := template.New("rewrite").Funcs(tmpl.FuncMap()).Parse(t.Rewrite)
 		if err != nil {
 			return "", fmt.Errorf("bash.rewrite template parse: %w", err)
 		}
