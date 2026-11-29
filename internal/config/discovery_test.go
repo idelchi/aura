@@ -150,6 +150,10 @@ func TestConfigurationExclusionLayers(t *testing.T) {
 		if got := tasks["shared"].Commands[0]; got != want {
 			t.Fatalf("%d homes: got %q; want %q", count, got, want)
 		}
+		wantFile := filepath.Join(root, want, "config/tasks/shared.yaml")
+		if got := tasks["shared"].Source; got != wantFile {
+			t.Fatalf("%d homes: task source = %q; want %q", count, got, wantFile)
+		}
 	}
 }
 

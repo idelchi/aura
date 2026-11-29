@@ -3,6 +3,7 @@ package task
 import (
 	"fmt"
 	"maps"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -74,7 +75,7 @@ type Task struct {
 	Vars        map[string]string
 	Env         map[string]string
 	EnvFile     []string
-	Source      string // file path this task was loaded from
+	Source      string // absolute path of the file defining this task
 }
 
 // IsManualOnly returns true when no schedule is configured (run via CLI only).
@@ -258,12 +259,17 @@ func (ts *Tasks) Load(ff files.Files, vars map[string]string) error {
 	sourceMap := make(map[string]string)
 
 	for _, f := range ff {
+		source, err := filepath.Abs(f.Path())
+		if err != nil {
+			return fmt.Errorf("resolving task file %s: %w", f, err)
+		}
+
 		content, err := f.Read()
 		if err != nil {
 			return fmt.Errorf("reading task definition: %w", err)
 		}
 
-		expanded, err := tmpl.Expand(content, vars)
+		expanded, err := tmpl.Expand(content, (Task{Source: source}).TemplateContext(vars))
 		if err != nil {
 			return fmt.Errorf("expanding task file %s: %w", f, err)
 		}
@@ -276,7 +282,7 @@ func (ts *Tasks) Load(ff files.Files, vars map[string]string) error {
 
 		for name, def := range fileTasks {
 			all[name] = def
-			sourceMap[name] = f.Path()
+			sourceMap[name] = source
 		}
 	}
 
@@ -304,7 +310,7 @@ func (ts *Tasks) Load(ff files.Files, vars map[string]string) error {
 			return fmt.Errorf("task %q: re-marshaling merged struct: %w", name, err)
 		}
 
-		expanded, err := tmpl.Expand(mergedBytes, expandVars)
+		expanded, err := tmpl.Expand(mergedBytes, (Task{Source: sourceMap[name]}).TemplateContext(expandVars))
 		if err != nil {
 			return fmt.Errorf("expanding task template %q: %w", name, err)
 		}

@@ -240,7 +240,7 @@ func runCommands(
 	ctx context.Context,
 	asst *assistant.Assistant,
 	u ui.UI,
-	taskName string,
+	t task.Task,
 	commands []string,
 	verbose bool,
 	vars map[string]string,
@@ -251,13 +251,13 @@ func runCommands(
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		cmd, err := expandCommand(cmd, runtimeData(asst, vars))
+		cmd, err := expandCommand(cmd, runtimeData(asst, t, vars))
 		if err != nil {
-			return fmt.Errorf("task %q command %d: expanding template: %w", taskName, i+1, err)
+			return fmt.Errorf("task %q command %d: expanding template: %w", t.Name, i+1, err)
 		}
 
 		if verbose {
-			fmt.Fprintf(w, "[task:%s] [%d/%d] %s\n", taskName, i+1, len(commands), cmd)
+			fmt.Fprintf(w, "[task:%s] [%d/%d] %s\n", t.Name, i+1, len(commands), cmd)
 		}
 
 		// Shell command: strip "!" prefix and run via execShell instead of the LLM.
@@ -265,11 +265,11 @@ func runCommands(
 		if shell, ok := strings.CutPrefix(trimmed, "!"); ok {
 			shell = strings.TrimSpace(shell)
 			if shell == "" {
-				return fmt.Errorf("task %q command %d: empty shell command after '!'", taskName, i+1)
+				return fmt.Errorf("task %q command %d: empty shell command after '!'", t.Name, i+1)
 			}
 
 			if err := execShell(ctx, shell, extraEnv); err != nil {
-				return fmt.Errorf("task %q command %d (%s): %w", taskName, i+1, cmd, err)
+				return fmt.Errorf("task %q command %d (%s): %w", t.Name, i+1, cmd, err)
 			}
 
 			continue
@@ -282,7 +282,7 @@ func runCommands(
 			m.Observe(before, asst.SessionStats().Snapshot())
 		}
 		if err := inputErr; err != nil {
-			return fmt.Errorf("task %q command %d (%s): %w", taskName, i+1, cmd, err)
+			return fmt.Errorf("task %q command %d (%s): %w", t.Name, i+1, cmd, err)
 		}
 
 		if ctx.Err() == nil {
@@ -304,7 +304,7 @@ func runCommands(
 		if asst.SessionStats().Iterations > iterationsBefore {
 			steps := asst.Status().Steps
 			if steps.Max > 0 && steps.Current > steps.Max {
-				return fmt.Errorf("task %q command %d: %w (%d)", taskName, i+1, assistant.ErrMaxSteps, steps.Max)
+				return fmt.Errorf("task %q command %d: %w (%d)", t.Name, i+1, assistant.ErrMaxSteps, steps.Max)
 			}
 		}
 	}
@@ -387,7 +387,7 @@ func runTask(
 	baseVars["Date"] = time.Now().Format("2006-01-02-15-04")
 
 	// Resolve task-scoped environment variables.
-	taskEnv, err := resolveTaskEnv(t.EnvFile, t.Env, asst.Paths().Home, runtimeData(asst, baseVars))
+	taskEnv, err := resolveTaskEnv(t.EnvFile, t.Env, asst.Paths().Home, runtimeData(asst, t, baseVars))
 	if err != nil {
 		return fmt.Errorf("task %q: %w", t.Name, err)
 	}
@@ -407,7 +407,7 @@ func runTask(
 		// Fixed inputs resolve once against this run's shared runtime context,
 		// after env resolution and before changing the agent's working directory.
 		taskFeatures.ToolExecution.Bindings, err = taskFeatures.ToolExecution.Bindings.Expand(func(value string) (string, error) {
-			return expandCommand(task.RuntimeTemplate(value), runtimeData(asst, baseVars))
+			return expandCommand(task.RuntimeTemplate(value), runtimeData(asst, t, baseVars))
 		})
 		if err != nil {
 			return fmt.Errorf("task %q: %w", t.Name, err)
@@ -435,13 +435,13 @@ func runTask(
 	defer func() {
 		result.Finish(taskErr)
 		fmt.Fprintf(w, "[task:%s] %s\n", t.Name, result.Summary())
-		data := runtimeData(asst, baseVars)
+		data := runtimeData(asst, t, baseVars)
 		data["Result"] = result
 		taskErr = errors.Join(taskErr, runPostHooks(w, ctx, t, verbose, data, taskEnv))
 	}()
 
 	// Pre hooks — abort everything on failure.
-	if err := runHooks(w, ctx, t.Name, "pre", t.Pre, verbose, runtimeData(asst, baseVars), taskEnv); err != nil {
+	if err := runHooks(w, ctx, t.Name, "pre", t.Pre, verbose, runtimeData(asst, t, baseVars), taskEnv); err != nil {
 		return err
 	}
 
@@ -453,7 +453,7 @@ func runTask(
 
 		// Template-expand foreach sources before resolving items.
 		if t.ForEach.File != "" {
-			expanded, err := expandCommand(t.ForEach.File, runtimeData(asst, baseVars))
+			expanded, err := expandCommand(t.ForEach.File, runtimeData(asst, t, baseVars))
 			if err != nil {
 				return fmt.Errorf("task %q: expanding foreach.file: %w", t.Name, err)
 			}
@@ -462,7 +462,7 @@ func runTask(
 		}
 
 		if t.ForEach.Shell != "" {
-			expanded, err := expandCommand(t.ForEach.Shell, runtimeData(asst, baseVars))
+			expanded, err := expandCommand(t.ForEach.Shell, runtimeData(asst, t, baseVars))
 			if err != nil {
 				return fmt.Errorf("task %q: expanding foreach.shell: %w", t.Name, err)
 			}
@@ -600,7 +600,7 @@ func runTask(
 				}
 
 				attempts++
-				lastErr = runCommands(w, itemCtx, asst, u, t.Name, t.Commands, verbose, vars, taskEnv, &metrics)
+				lastErr = runCommands(w, itemCtx, asst, u, t, t.Commands, verbose, vars, taskEnv, &metrics)
 				if lastErr == nil {
 					break
 				}
@@ -613,7 +613,7 @@ func runTask(
 						"on_max_steps",
 						t.OnMaxSteps,
 						verbose,
-						runtimeData(asst, vars),
+						runtimeData(asst, t, vars),
 						taskEnv,
 					); err != nil {
 						debug.Log("[tasks] on_max_steps hook error for %s: %v", t.Name, err)
@@ -675,7 +675,7 @@ func runTask(
 				finallyCancel = func() {}
 			}
 
-			err := runCommands(w, finallyCtx, asst, u, t.Name, t.Finally, verbose, baseVars, taskEnv)
+			err := runCommands(w, finallyCtx, asst, u, t, t.Finally, verbose, baseVars, taskEnv)
 
 			finallyCancel()
 
@@ -706,7 +706,7 @@ func runTask(
 
 		started := time.Now()
 		metrics := task.Metrics{}
-		if err := runCommands(w, ctx, asst, u, t.Name, commands, verbose, baseVars, taskEnv, &metrics); err != nil {
+		if err := runCommands(w, ctx, asst, u, t, commands, verbose, baseVars, taskEnv, &metrics); err != nil {
 			recordItem(&result, t.Name, 1, err, started, metrics)
 			if errors.Is(err, assistant.ErrMaxSteps) && len(t.OnMaxSteps) > 0 {
 				if hookErr := runHooks(
@@ -716,7 +716,7 @@ func runTask(
 					"on_max_steps",
 					t.OnMaxSteps,
 					verbose,
-					runtimeData(asst, baseVars),
+					runtimeData(asst, t, baseVars),
 					taskEnv,
 				); hookErr != nil {
 					debug.Log("[tasks] on_max_steps hook error for %s: %v", t.Name, hookErr)

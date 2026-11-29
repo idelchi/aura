@@ -118,6 +118,30 @@ Task files support two delimiter systems:
 - **Load-time `{{ }}`** — expanded before YAML parsing. Sprig functions, env vars, `--set` variables, and control flow.
 - **Runtime `$[[ ]]`** — expanded per-command at execution time. Used for iteration variables and execution context.
 
+Both phases provide `.Task.File` (the absolute task-definition filename) and `.Task.Dir` (its containing directory).
+Paths use forward slashes on Linux and Windows. They are resolved while loading, so changing the working directory
+does not change them.
+
+With multiple configuration homes, runtime paths belong to the file supplying the selected task definition. They
+remain independent of the selected agent: `.Config.Source` still identifies the agent's configuration home.
+For inheritance, load-time `{{ .Task.Dir }}` refers to the file containing that expression; runtime `$[[ .Task.Dir ]]`
+refers to the executing task's file, including in inherited commands. Use load-time paths when a parent command needs
+data beside its own definition, and runtime paths when the child should supply the data. `Task` is a reserved field;
+a custom variable with that name remains accessible at runtime through `.Vars.Task`.
+
+For example, a task can load an adjacent environment file and set its working directory during configuration loading:
+
+```yaml
+checks:
+  workdir: '{{ .Task.Dir }}'
+  env_file:
+    - '{{ .Task.Dir }}/settings.env'
+  commands:
+    - 'Read $[[ .Task.Dir ]]/instructions.md.'
+```
+
+Runtime variables:
+
 | Variable     | Scope        | Description                        |
 | ------------ | ------------ | ---------------------------------- |
 | `.Workdir`   | All          | Effective working directory        |
@@ -166,7 +190,7 @@ checks:
   commands:
     - |
       Assess $[[ .Item ]].
-      $[[ $rules := readFile (printf "%s/config/tasks/data/rules.yaml" .Config.Source) | fromYaml ]]
+      $[[ $rules := readFile (printf "%s/data/rules.yaml" .Task.Dir) | fromYaml ]]
       $[[ with dig (dir .Item) (base .Item) "" $rules ]]
       Accepted conditions for this item:
       $[[ . ]]
@@ -188,8 +212,8 @@ Missing keys return the supplied default, so unrelated iterations receive no ext
 stop rendering; decoded text is data, not another template. `fromYaml` also supports lists and scalar values; choose
 matching template operations for their types. `dig` expects nested string-keyed maps.
 
-Relative file paths use the current working directory. This example anchors the path to `.Config.Source`, the selected
-agent's configuration home. Add `/tasks/data/` to `config/.ignore` so data files are excluded from task discovery.
+Relative file paths use the current working directory. This example lives in `config/tasks/checks.yaml` and anchors
+its data to `.Task.Dir`. Add `/tasks/data/` to `config/.ignore` so data files are excluded from task discovery.
 `readFile` reads when the template executes, so use `$[[ ]]` for runtime data.
 
 The functions are also available in prompt templates and Bash rewrites. Go callers can reuse
