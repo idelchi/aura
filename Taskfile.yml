@@ -261,21 +261,26 @@ tasks:
       - docker compose run --remove-orphans --build gifs
 
   plugins:
-    - |
-      rm -rf .aura/plugins
-      export GONOSUMDB=github.com/idelchi/aura/sdk
-      export GONOSUMCHECK=github.com/idelchi/aura/sdk
-      export GOPROXY=direct
-      aura plugins add --subpath plugins/injectors https://github.com/idelchi/aura --name injectors
-      aura plugins add --subpath plugins/tools https://github.com/idelchi/aura --name tools
-      aura plugins add --subpath plugins/diagnostics https://github.com/idelchi/aura --name diagnostics
+    cmds:
+      - defer: GOMODCACHE="{{.BUILD_DIR}}/plugins" go clean -modcache
+      - |
+        export GOMODCACHE="{{.BUILD_DIR}}/plugins"
+        go clean -modcache
+        rm -rf .aura/plugins
+        export GONOSUMDB=github.com/idelchi/aura/sdk
+        export GOPROXY=direct
+        aura plugins add --subpath plugins/injectors https://github.com/idelchi/aura --name injectors
+        aura plugins add --subpath plugins/tools https://github.com/idelchi/aura --name tools
+        aura plugins add --subpath plugins/diagnostics https://github.com/idelchi/aura --name diagnostics
 
   plugins:local:
     cmds:
+      - defer: GOMODCACHE="{{.BUILD_DIR}}/plugins" go clean -modcache
       - |
+        export GOMODCACHE="{{.BUILD_DIR}}/plugins"
+        go clean -modcache
         rm -rf .aura/plugins
         export GONOSUMDB=github.com/idelchi/aura/sdk
-        export GONOSUMCHECK=github.com/idelchi/aura/sdk
         export GOPROXY=direct
         aura plugins add plugins/injectors
         aura plugins add plugins/tools
