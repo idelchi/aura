@@ -73,6 +73,13 @@ tag/commit installation must be reinstalled with the desired ref. Local copies h
 no Git update source. `update --all` returns an error if any eligible pack fails;
 repository conflicts are reported as such, rather than retried as authentication.
 
+## Refreshing bundled plugins
+
+From the Aura source checkout, `task plugins` reinstalls the bundled packs into the project's `.aura`.
+Use `task plugins AURA_HOME="${HOME}/.aura"` to target the global home, or `task plugins:local` for local plugin source.
+Other plugin packs are preserved. These tasks refresh only the moving SDK beta's module and Git cache entries and
+fetch that SDK directly from GitHub; unrelated dependencies and cached Go toolchains are retained.
+
 ## Authentication
 
 **HTTPS:** No auth (public) → `GIT_USERNAME`/`GIT_PASSWORD`, `GITHUB_TOKEN`, `GITLAB_TOKEN`, `GIT_TOKEN` → `git credential fill`

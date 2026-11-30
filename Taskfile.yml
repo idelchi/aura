@@ -261,27 +261,48 @@ tasks:
       - docker compose run --remove-orphans --build gifs
 
   plugins:
+    desc: Refresh bundled plugins (AURA_HOME defaults to the project .aura)
+    vars:
+      AURA_HOME: '{{.AURA_HOME | default (printf "%s/.aura" (.ROOT_DIR | toSlash))}}'
     cmds:
-      - defer: GOMODCACHE="{{.BUILD_DIR}}/plugins" go clean -modcache
+      - task: plugins:cache
       - |
-        export GOMODCACHE="{{.BUILD_DIR}}/plugins"
-        go clean -modcache
-        rm -rf .aura/plugins
-        export GONOSUMDB=github.com/idelchi/aura/sdk
-        export GOPROXY=direct
-        aura plugins add --subpath plugins/injectors https://github.com/idelchi/aura --name injectors
-        aura plugins add --subpath plugins/tools https://github.com/idelchi/aura --name tools
-        aura plugins add --subpath plugins/diagnostics https://github.com/idelchi/aura --name diagnostics
+        set -eu
+        export GOPRIVATE=github.com/idelchi/aura/sdk
+        for name in injectors tools diagnostics; do
+          rm -rf "{{.AURA_HOME}}/plugins/${name}"
+          aura --home "{{.AURA_HOME}}" plugins add --global --subpath "plugins/${name}" https://github.com/idelchi/aura
+        done
 
   plugins:local:
+    desc: Refresh bundled plugins from local source (AURA_HOME defaults to the project .aura)
+    vars:
+      AURA_HOME: '{{.AURA_HOME | default (printf "%s/.aura" (.ROOT_DIR | toSlash))}}'
     cmds:
-      - defer: GOMODCACHE="{{.BUILD_DIR}}/plugins" go clean -modcache
+      - task: plugins:cache
       - |
-        export GOMODCACHE="{{.BUILD_DIR}}/plugins"
-        go clean -modcache
-        rm -rf .aura/plugins
-        export GONOSUMDB=github.com/idelchi/aura/sdk
-        export GOPROXY=direct
-        aura plugins add plugins/injectors
-        aura plugins add plugins/tools
-        aura plugins add plugins/diagnostics
+        set -eu
+        export GOPRIVATE=github.com/idelchi/aura/sdk
+        for name in injectors tools diagnostics; do
+          rm -rf "{{.AURA_HOME}}/plugins/${name}"
+          aura --home "{{.AURA_HOME}}" plugins add --global "plugins/${name}"
+        done
+
+  plugins:cache:
+    internal: true
+    cmds:
+      - |
+        set -eu
+        # The SDK beta tag moves; preserve other dependencies and cached Go toolchains.
+        cache=$(go env -json GOMODCACHE | jq -j .GOMODCACHE)
+        sdk="${cache}/github.com/idelchi/aura/sdk@v0.0.1-beta"
+        if [ -d "${sdk}" ]; then
+          chmod -R u+w "${sdk}"
+          rm -rf "${sdk}"
+        fi
+        rm -f "${cache}/cache/download/github.com/idelchi/aura/sdk/@v/v0.0.1-beta."*
+        for info in "${cache}/cache/vcs/"*.info; do
+          if [ -f "${info}" ] && grep -Fxq 'git3:https://github.com/idelchi/aura' "${info}"; then
+            git -C "${info%.info}" update-ref -d refs/tags/sdk/v0.0.1-beta
+          fi
+        done
