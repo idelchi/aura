@@ -155,6 +155,8 @@ type Turn struct {
 
 // Context holds runtime state available to all hooks.
 type Context struct {
+	// Env holds the current task's allowlisted environment values; it is fresh for each call.
+	Env       map[string]string
 	Iteration int
 	Tokens    TokenState
 	Agent     string

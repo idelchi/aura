@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"fmt"
+	"reflect"
 
 	"github.com/idelchi/aura/internal/injector"
 	"github.com/idelchi/aura/sdk"
@@ -10,18 +11,20 @@ import (
 
 // timingEntry defines how a single timing is assigned and dispatched.
 type timingEntry struct {
-	Name     string
-	Timing   injector.Timing
-	assign   func(h *Hook, iface any) error
-	dispatch func(h *Hook, ctx context.Context, state *injector.State, sdkCtx sdk.Context) (sdk.Result, error)
+	Name      string
+	Timing    injector.Timing
+	signature reflect.Type
+	assign    func(h *Hook, iface any) error
+	dispatch  func(h *Hook, ctx context.Context, state *injector.State, sdkCtx sdk.Context) (sdk.Result, error)
 }
 
 // timingRegistry is the single source of truth for all hook timings.
 // Order matters — it defines the probing order used by KnownTimingNames().
 var timingRegistry = []timingEntry{
 	{
-		Name:   "BeforeChat",
-		Timing: injector.BeforeChat,
+		Name:      "BeforeChat",
+		Timing:    injector.BeforeChat,
+		signature: reflect.TypeFor[func(context.Context, sdk.BeforeChatContext) (sdk.Result, error)](),
 		assign: func(h *Hook, iface any) error {
 			fn, ok := iface.(func(context.Context, sdk.BeforeChatContext) (sdk.Result, error))
 			if !ok {
@@ -42,8 +45,9 @@ var timingRegistry = []timingEntry{
 		},
 	},
 	{
-		Name:   "AfterResponse",
-		Timing: injector.AfterResponse,
+		Name:      "AfterResponse",
+		Timing:    injector.AfterResponse,
+		signature: reflect.TypeFor[func(context.Context, sdk.AfterResponseContext) (sdk.Result, error)](),
 		assign: func(h *Hook, iface any) error {
 			fn, ok := iface.(func(context.Context, sdk.AfterResponseContext) (sdk.Result, error))
 			if !ok {
@@ -69,8 +73,9 @@ var timingRegistry = []timingEntry{
 		},
 	},
 	{
-		Name:   "BeforeToolExecution",
-		Timing: injector.BeforeToolExecution,
+		Name:      "BeforeToolExecution",
+		Timing:    injector.BeforeToolExecution,
+		signature: reflect.TypeFor[func(context.Context, sdk.BeforeToolContext) (sdk.BeforeToolResult, error)](),
 		assign: func(h *Hook, iface any) error {
 			fn, ok := iface.(func(context.Context, sdk.BeforeToolContext) (sdk.BeforeToolResult, error))
 			if !ok {
@@ -89,8 +94,9 @@ var timingRegistry = []timingEntry{
 		},
 	},
 	{
-		Name:   "AfterToolExecution",
-		Timing: injector.AfterToolExecution,
+		Name:      "AfterToolExecution",
+		Timing:    injector.AfterToolExecution,
+		signature: reflect.TypeFor[func(context.Context, sdk.AfterToolContext) (sdk.Result, error)](),
 		assign: func(h *Hook, iface any) error {
 			fn, ok := iface.(func(context.Context, sdk.AfterToolContext) (sdk.Result, error))
 			if !ok {
@@ -120,8 +126,9 @@ var timingRegistry = []timingEntry{
 		},
 	},
 	{
-		Name:   "OnError",
-		Timing: injector.OnError,
+		Name:      "OnError",
+		Timing:    injector.OnError,
+		signature: reflect.TypeFor[func(context.Context, sdk.OnErrorContext) (sdk.Result, error)](),
 		assign: func(h *Hook, iface any) error {
 			fn, ok := iface.(func(context.Context, sdk.OnErrorContext) (sdk.Result, error))
 			if !ok {
@@ -154,8 +161,9 @@ var timingRegistry = []timingEntry{
 		},
 	},
 	{
-		Name:   "BeforeCompaction",
-		Timing: injector.BeforeCompaction,
+		Name:      "BeforeCompaction",
+		Timing:    injector.BeforeCompaction,
+		signature: reflect.TypeFor[func(context.Context, sdk.BeforeCompactionContext) (sdk.Result, error)](),
 		assign: func(h *Hook, iface any) error {
 			fn, ok := iface.(func(context.Context, sdk.BeforeCompactionContext) (sdk.Result, error))
 			if !ok {
@@ -183,8 +191,9 @@ var timingRegistry = []timingEntry{
 		},
 	},
 	{
-		Name:   "AfterCompaction",
-		Timing: injector.AfterCompaction,
+		Name:      "AfterCompaction",
+		Timing:    injector.AfterCompaction,
+		signature: reflect.TypeFor[func(context.Context, sdk.AfterCompactionContext) (sdk.Result, error)](),
 		assign: func(h *Hook, iface any) error {
 			fn, ok := iface.(func(context.Context, sdk.AfterCompactionContext) (sdk.Result, error))
 			if !ok {
@@ -211,8 +220,9 @@ var timingRegistry = []timingEntry{
 		},
 	},
 	{
-		Name:   "OnAgentSwitch",
-		Timing: injector.OnAgentSwitch,
+		Name:      "OnAgentSwitch",
+		Timing:    injector.OnAgentSwitch,
+		signature: reflect.TypeFor[func(context.Context, sdk.OnAgentSwitchContext) (sdk.Result, error)](),
 		assign: func(h *Hook, iface any) error {
 			fn, ok := iface.(func(context.Context, sdk.OnAgentSwitchContext) (sdk.Result, error))
 			if !ok {
@@ -238,8 +248,9 @@ var timingRegistry = []timingEntry{
 		},
 	},
 	{
-		Name:   "TransformMessages",
-		Timing: injector.TransformMessages,
+		Name:      "TransformMessages",
+		Timing:    injector.TransformMessages,
+		signature: reflect.TypeFor[func(context.Context, sdk.TransformContext) ([]sdk.Message, error)](),
 		assign: func(h *Hook, iface any) error {
 			fn, ok := iface.(func(context.Context, sdk.TransformContext) ([]sdk.Message, error))
 			if !ok {

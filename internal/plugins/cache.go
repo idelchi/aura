@@ -11,17 +11,14 @@ import (
 	"github.com/idelchi/aura/internal/injector"
 	"github.com/idelchi/aura/internal/slash"
 	"github.com/idelchi/aura/pkg/wildcard"
-	"github.com/idelchi/godyl/pkg/path/folder"
 )
 
-// Cache holds all loaded plugins for a session. It owns a shared temp GOPATH
-// used by all plugin interpreters (following Traefik's Manager pattern).
+// Cache owns loaded VMs and retains plugin state across temporary exclusion.
 type Cache struct {
 	definitions config.StringCollection[config.Plugin] // Definitions retained for lazy selection.
 	loaded      map[string]*Plugin                     // Interpreters retained across temporary exclusion.
 	settings    map[string]loadSettings                // Initialization inputs for each loaded interpreter.
 	active      []*Plugin                              // Current effective selection, sorted by plugin name.
-	goPath      string                                 // Shared temporary dependency workspace.
 	configDir   string                                 // Config home passed to plugin initialization.
 }
 
@@ -45,24 +42,10 @@ func LoadAll(
 		return nil, nil
 	}
 
-	goDir, err := folder.CreateRandomInDir("", "aura-plugins-*")
-	if err != nil {
-		return nil, fmt.Errorf("creating plugin GOPATH: %w", err)
-	}
-
-	goPath := goDir.Path()
-
-	if err := goDir.Join("src").Create(); err != nil {
-		goDir.Remove()
-
-		return nil, fmt.Errorf("creating plugin GOPATH src: %w", err)
-	}
-
 	c := &Cache{
 		definitions: cfgPlugins,
 		loaded:      make(map[string]*Plugin),
 		settings:    make(map[string]loadSettings),
-		goPath:      goPath,
 		configDir:   configDir,
 	}
 	if _, err := c.Select(features); err != nil {
@@ -102,7 +85,7 @@ func (c *Cache) Select(features config.PluginConfig) (bool, error) {
 		wanted := loadSettings{unsafe: features.Unsafe, config: merged}
 		p := c.loaded[name]
 		if p == nil || !reflect.DeepEqual(c.settings[name], wanted) {
-			p, err = Load(name, cfg, c.goPath, features.Unsafe, c.configDir, merged)
+			p, err = Load(name, cfg, features.Unsafe, c.configDir, merged)
 			if err != nil {
 				return false, fmt.Errorf("loading plugin: %w", err)
 			}
@@ -218,7 +201,7 @@ func mergePluginConfig(pluginDefaults, global, local map[string]any) (map[string
 	return merged, nil
 }
 
-// Close releases all plugin interpreters and removes the shared temp GOPATH.
+// Close releases all plugin VMs.
 func (c *Cache) Close() {
 	if c == nil {
 		return
@@ -228,5 +211,4 @@ func (c *Cache) Close() {
 		p.Close()
 	}
 
-	folder.New(c.goPath).Remove()
 }

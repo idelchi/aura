@@ -40,6 +40,9 @@ func TestToolFilterHookLifecycle(t *testing.T) {
 			if err := os.CopyFS(filepath.Join(a.configOpts.WriteHome, "plugins/turn-filter"), os.DirFS("../plugins/testdata/turn-filter")); err != nil {
 				t.Fatal(err)
 			}
+			if err := os.CopyFS(filepath.Join(a.configOpts.WriteHome, "plugins/turn-filter/vendor/github.com/idelchi/aura/sdk"), os.DirFS("../../sdk")); err != nil {
+				t.Fatal(err)
+			}
 			if err := a.Reload(t.Context()); err != nil {
 				t.Fatal(err)
 			}

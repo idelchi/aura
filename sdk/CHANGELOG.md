@@ -1,7 +1,9 @@
 # SDK Changelog
 
-## Unreleased
+## 0.1.0 (unreleased)
 
+- `Context.Env` supplies allowlisted task environment values per invocation. The plugin startup environment stays fixed.
+- Yaegi v2 loads vendored modules directly; the legacy `Symbols` registration map is removed from the SDK.
 - `Result.Stop` requests an explicit policy failure from BeforeChat or AfterResponse, separately from skipping a request or response.
 - Response context includes consecutive `EmptyCount` and the declared response-format `ValidationError` for optional recovery policies.
 - `AvailableTools` excludes tools whose configured call allowance has been exhausted.

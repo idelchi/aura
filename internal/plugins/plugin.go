@@ -3,57 +3,52 @@ package plugins
 import (
 	"context"
 	"fmt"
-	"path"
-	"reflect"
 	"slices"
-	"strings"
 
-	"github.com/cogentcore/yaegi/interp"
-	"github.com/cogentcore/yaegi/stdlib"
-	"github.com/cogentcore/yaegi/stdlib/unrestricted"
+	"github.com/traefik/yaegi/v2/vm"
 
 	"github.com/idelchi/aura/internal/config"
 	"github.com/idelchi/aura/internal/debug"
 	"github.com/idelchi/aura/sdk"
 	"github.com/idelchi/aura/sdk/version"
 	"github.com/idelchi/godyl/pkg/env"
-	"github.com/idelchi/godyl/pkg/path/folder"
 )
 
 // Plugin holds a loaded Yaegi interpreter and its discovered hooks and/or tool.
 type Plugin struct {
 	name      string
 	dir       string
-	basePkg   string
 	condition string
 	enabled   bool
 	once      bool
 	configDir string // project .aura/ directory, passed to tool Init()
-	interp    *interp.Interpreter
+	engine    *vm.Plugin
 	hooks     []*Hook
 	tool      *PluginTool
 	command   *PluginCommand
 
 	mergedConfig map[string]any // merged plugin config (plugin.yaml → global → local)
 
-	// Environment injection for task-scoped env vars.
-	envWhitelist []string                   // from config.Plugin.Env
-	unrestricted bool                       // env: ["*"]
-	setenv       func(string, string) error // extracted from Yaegi's os.Setenv
+	// Allowlist shared by startup environment and per-call task values.
+	envWhitelist []string // from config.Plugin.Env
+	unrestricted bool     // env: ["*"]
 }
 
-// Load creates a Plugin, initializes the Yaegi interpreter with GOPATH-based
-// package loading, and probes for hook and tool functions. The goPath parameter is the
-// shared temp GOPATH owned by Cache. When unsafe is true, os/exec and other
-// restricted imports are available to the plugin. configDir is the project .aura/ directory.
+// Load reads a vendored Go module and binds its hook, tool and command exports.
+// Startup environment is isolated; task environment is passed in sdk.Context.Env.
 func Load(
 	name string,
 	cfg config.Plugin,
-	goPath string,
 	unsafe bool,
 	configDir string,
 	mergedConfig map[string]any,
-) (*Plugin, error) {
+) (plugin *Plugin, err error) {
+	defer func() {
+		if value := recover(); value != nil {
+			plugin = nil
+			err = fmt.Errorf("plugin %q: initialization panic: %v", name, value)
+		}
+	}()
 	dir := cfg.Dir()
 
 	// Read module path from go.mod.
@@ -62,93 +57,51 @@ func Load(
 		return nil, fmt.Errorf("plugin %q: %w", name, err)
 	}
 
-	// Derive Go package name from module path.
-	basePkg := strings.ReplaceAll(path.Base(modulePath), "-", "_")
-
-	// Copy plugin source + vendor/ into GoPath preserving structure.
-	if err := copyPluginToGoPath(dir, folder.New(goPath, "src", modulePath).Path()); err != nil {
-		return nil, fmt.Errorf("plugin %q: copying source: %w", name, err)
+	registerSDK()
+	initialEnv := []string{}
+	for key, value := range env.FromEnv() {
+		if slices.Contains(cfg.Env, "*") || slices.Contains(cfg.Env, key) {
+			initialEnv = append(initialEnv, key+"="+value)
+		}
 	}
-
-	// Copy vendored sdk/version into top-level GOPATH so Yaegi can import it.
-	if err := copySDKVersionToGoPath(dir, goPath); err != nil {
-		return nil, fmt.Errorf("plugin %q: copying sdk/version: %w", name, err)
+	opts := vm.Options{
+		Dir:    dir,
+		Root:   dir,
+		Cancel: true,
+		Env:    initialEnv,
+		Modes:  map[string]vm.Mode{"github.com/idelchi/aura/sdk": vm.ModeNative},
 	}
-
-	opts := interp.Options{GoPath: goPath}
-
-	if slices.Contains(cfg.Env, "*") {
-		opts.Unrestricted = true
-	} else if len(cfg.Env) > 0 {
-		processEnv := env.FromEnv()
-		filtered := processEnv.GetWithPredicates(func(k, _ string) bool {
-			return slices.Contains(cfg.Env, k)
-		})
-
-		opts.Env = filtered.AsSlice()
-	}
-
-	// Yaegi interpreter — Go 1.25 stdlib via cogentcore/yaegi fork.
-	// Constraints: no generics, no min/max builtins, no range-over-func,
-	// no host-side reflection on interpreted types. See docs/features/plugins.md#limitations.
-	i := interp.New(opts)
-	i.Use(stdlib.Symbols)
-
 	if unsafe {
-		i.Use(unrestricted.Symbols)
+		opts.Exec = vm.ExecReal
 	}
-
-	i.Use(sdk.Symbols)
-
-	// Import via module path — Yaegi's GTA parses all files, resolves vendored deps.
-	if _, err := i.Eval(fmt.Sprintf(`import %q`, modulePath)); err != nil {
-		if !unsafe && isRestrictedImportError(err) {
-			return nil, fmt.Errorf(
-				"plugin %q requires unsafe mode (os/exec) — set plugins.unsafe: true in features/plugins.yaml or pass --unsafe-plugins: %w",
-				name,
-				err,
-			)
+	engine, err := vm.Load(opts, modulePath)
+	if err != nil {
+		return nil, fmt.Errorf("plugin %q: loading %s: %w", name, dir, err)
+	}
+	loaded := false
+	defer func() {
+		if !loaded {
+			engine.Close()
 		}
-
-		return nil, fmt.Errorf("plugin %q: loading %s: %w\n\nTry: aura plugins update %s", name, dir, err, name)
-	}
-
-	// Check SDK compatibility after interpreter is ready — Yaegi reads the version directly.
-	pluginVersion := probeSDKVersion(i)
-
-	if err := IsSDKCompatible(pluginVersion, version.Version); err != nil {
-		return nil, fmt.Errorf("plugin %q: %w", name, err)
-	}
-
-	// Extract os.Setenv for runtime env injection (task env vars).
-	// Sandboxed plugins get Yaegi's sandboxed version (updates interp.env map).
-	// Unrestricted plugins get the real os.Setenv.
-	var setenvFn func(string, string) error
-
-	if _, err := i.Eval(`import "os"`); err == nil {
-		if v, err := i.Eval("os.Setenv"); err == nil {
-			if fn, ok := reflect.TypeAssert[func(string, string) error](v); ok {
-				setenvFn = fn
-			}
-		}
+	}()
+	if err := IsSDKCompatible(probeSDKVersion(engine), version.Version); err != nil {
+		return nil, fmt.Errorf("plugin %q: %w; update and vendor this plugin", name, err)
 	}
 
 	p := &Plugin{
 		name:         name,
 		dir:          dir,
-		basePkg:      basePkg,
 		condition:    cfg.Condition,
 		enabled:      cfg.IsEnabled(),
 		once:         cfg.Once,
 		configDir:    configDir,
-		interp:       i,
+		engine:       engine,
 		mergedConfig: mergedConfig,
 		envWhitelist: cfg.Env,
 		unrestricted: slices.Contains(cfg.Env, "*"),
-		setenv:       setenvFn,
 	}
 
-	if err := p.probeHooks(basePkg); err != nil {
+	if err := p.probeHooks(); err != nil {
 		return nil, err
 	}
 
@@ -164,7 +117,7 @@ func Load(
 		return nil, fmt.Errorf(
 			"plugin %q: no hook, tool, or command functions found "+
 				"(expected BeforeChat/.../OnError, Schema/Execute, or Command/ExecuteCommand in package %q)",
-			name, basePkg,
+			name, modulePath,
 		)
 	}
 
@@ -180,33 +133,31 @@ func Load(
 		cmdInfo = ", command=" + p.command.Name()
 	}
 
-	debug.Log("[plugin] loaded %q from %s (%d hooks%s%s, pkg=%s)", name, dir, len(p.hooks), toolInfo, cmdInfo, basePkg)
+	debug.Log("[plugin] loaded %q from %s (%d hooks%s%s, pkg=%s)", name, dir, len(p.hooks), toolInfo, cmdInfo, modulePath)
 
+	loaded = true
 	return p, nil
 }
 
 // probeHooks looks up each known hook symbol in the interpreter.
 // Missing hooks are silently skipped; type mismatches are errors.
-func (p *Plugin) probeHooks(basePkg string) error {
-	for _, def := range KnownTimingNames() {
-		symbol := fmt.Sprintf("%s.%s", basePkg, def.Name)
-
-		v, err := p.interp.Eval(symbol)
-		if err != nil {
+func (p *Plugin) probeHooks() error {
+	for _, def := range timingRegistry {
+		if p.engine.Pkg.Func(def.Name) == nil {
 			continue
 		}
-
+		v, err := p.function(def.Name, def.signature)
+		if err != nil {
+			return fmt.Errorf("plugin %q: %w", p.name, err)
+		}
 		hook, err := newHook(p.name, def.Timing, p.condition, p.enabled, p.once, v)
 		if err != nil {
 			return fmt.Errorf("plugin %q: %w", p.name, err)
 		}
-
-		hook.injectEnv = p.InjectEnv
+		hook.environment = p.environment
 		hook.pluginConfig = p.mergedConfig
 		p.hooks = append(p.hooks, hook)
-		debug.Log("[plugin] %q: registered %s hook", p.name, def.Timing)
 	}
-
 	return nil
 }
 
@@ -228,27 +179,16 @@ func (p *Plugin) Command() *PluginCommand {
 // probeCommand looks for Command and ExecuteCommand exports in the plugin interpreter.
 // If Command is found, ExecuteCommand is required.
 func (p *Plugin) probeCommand() error {
-	schemaVal, err := p.interp.Eval(p.basePkg + ".Command")
+	if p.engine.Pkg.Func("Command") == nil {
+		return nil
+	}
+	schemaFn, err := bind[func() sdk.CommandSchema](p, "Command")
 	if err != nil {
-		return nil // no command export
+		return err
 	}
-
-	schemaFn, ok := reflect.TypeAssert[func() sdk.CommandSchema](schemaVal)
-	if !ok {
-		return fmt.Errorf("plugin %q: Command has wrong signature, expected func() sdk.CommandSchema", p.name)
-	}
-
-	execVal, err := p.interp.Eval(p.basePkg + ".ExecuteCommand")
+	execFn, err := bind[func(context.Context, string, sdk.Context) (sdk.CommandResult, error)](p, "ExecuteCommand")
 	if err != nil {
-		return fmt.Errorf("plugin %q: exports Command but no ExecuteCommand function", p.name)
-	}
-
-	execFn, ok := reflect.TypeAssert[func(context.Context, string, sdk.Context) (sdk.CommandResult, error)](execVal)
-	if !ok {
-		return fmt.Errorf(
-			"plugin %q: ExecuteCommand has wrong signature, expected func(context.Context, string, sdk.Context) (sdk.CommandResult, error)",
-			p.name,
-		)
+		return err
 	}
 
 	schema := schemaFn()
@@ -256,7 +196,7 @@ func (p *Plugin) probeCommand() error {
 	p.command = &PluginCommand{
 		schema:       schema,
 		execute:      execFn,
-		injectEnv:    p.InjectEnv,
+		environment:  p.environment,
 		pluginConfig: p.mergedConfig,
 	}
 
@@ -265,27 +205,20 @@ func (p *Plugin) probeCommand() error {
 	return nil
 }
 
-// Close releases resources. Currently a no-op (Yaegi has no explicit close).
-func (p *Plugin) Close() {}
-
-// InjectEnv injects task-scoped env vars into the Yaegi interpreter.
-// Only vars in the plugin's whitelist are injected. Unrestricted plugins get all vars.
-func (p *Plugin) InjectEnv(e env.Env) {
-	if p.setenv == nil || len(e) == 0 {
-		return
-	}
-
-	for k, v := range e {
-		if p.unrestricted || slices.Contains(p.envWhitelist, k) {
-			p.setenv(k, v)
-		}
+// Close releases the VM and stops goroutines owned by the plugin.
+func (p *Plugin) Close() {
+	if err := p.engine.Close(); err != nil {
+		debug.Log("[plugin] close %s: %v", p.name, err)
 	}
 }
 
-// isRestrictedImportError checks if the error is caused by a restricted import (e.g. os/exec).
-func isRestrictedImportError(err error) bool {
-	msg := err.Error()
-
-	return strings.Contains(msg, "os/exec") ||
-		strings.Contains(msg, `unable to find source related to: "os/exec"`)
+// environment filters task values with the same allowlist as startup environment.
+func (p *Plugin) environment(e env.Env) map[string]string {
+	result := make(map[string]string)
+	for key, value := range e {
+		if p.unrestricted || slices.Contains(p.envWhitelist, key) {
+			result[key] = value
+		}
+	}
+	return result
 }

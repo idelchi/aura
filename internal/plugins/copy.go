@@ -2,14 +2,13 @@ package plugins
 
 import (
 	"bufio"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os/exec"
 	"strings"
 
+	"golang.org/x/mod/modfile"
+
 	"github.com/idelchi/aura/internal/debug"
-	"github.com/idelchi/godyl/pkg/path/file"
 	"github.com/idelchi/godyl/pkg/path/folder"
 )
 
@@ -71,98 +70,15 @@ func runGoCmd(dir string, args ...string) error {
 	return nil
 }
 
-// copyPluginToGoPath copies a plugin's .go files and vendor/ directory into dst.
-func copyPluginToGoPath(pluginDir, dst string) error {
-	dstDir := folder.New(dst)
-
-	if err := dstDir.Create(); err != nil {
-		return err
-	}
-
-	srcDir := folder.New(pluginDir)
-
-	entries, err := srcDir.ListFiles()
-	if err != nil {
-		return err
-	}
-
-	var found bool
-
-	for _, e := range entries {
-		if e.Extension() != "go" {
-			continue
-		}
-
-		found = true
-
-		data, err := e.Read()
-		if err != nil {
-			return err
-		}
-
-		if err := dstDir.WithFile(e.Base()).Write(data, 0o644); err != nil {
-			return err
-		}
-	}
-
-	if !found {
-		return fmt.Errorf("no .go files found in %s", pluginDir)
-	}
-
-	vendorDir := folder.New(pluginDir, "vendor")
-	if vendorDir.Exists() {
-		if err := copyDirRecursive(vendorDir.Path(), folder.New(dst, "vendor").Path()); err != nil {
-			return fmt.Errorf("copying vendor: %w", err)
-		}
-	}
-
-	return nil
-}
-
-// readModulePath reads the module path from go.mod in the given directory.
+// readModulePath reads the module declaration using Go's module parser.
 func readModulePath(dir string) (string, error) {
 	data, err := folder.New(dir).WithFile("go.mod").Read()
 	if err != nil {
-		return "", fmt.Errorf("reading go.mod: %w (every plugin must have a go.mod)", err)
+		return "", fmt.Errorf("reading plugin go.mod: %w", err)
 	}
-
-	for line := range strings.SplitSeq(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "module ") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "module")), nil
-		}
+	path := modfile.ModulePath([]byte(data))
+	if path == "" {
+		return "", fmt.Errorf("no module directive in %s/go.mod", dir)
 	}
-
-	return "", errors.New("no module directive found in go.mod")
-}
-
-// copyDirRecursive copies all .go files and subdirectories from src to dst.
-func copyDirRecursive(src, dst string) error {
-	return folder.New(src).Walk(func(p file.File, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-
-		rel, _ := p.RelativeTo(src)
-		target := folder.New(dst, rel.Path())
-
-		if d.IsDir() {
-			return target.Create()
-		}
-
-		if file.New(d.Name()).Extension() != "go" {
-			return nil
-		}
-
-		if strings.HasSuffix(d.Name(), "_test.go") {
-			return nil
-		}
-
-		data, err := p.Read()
-		if err != nil {
-			return err
-		}
-
-		return target.AsFile().Write(data, 0o644)
-	})
+	return path, nil
 }

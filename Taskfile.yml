@@ -166,6 +166,7 @@ tasks:
 
         latest=$(gh release list -L 1 --exclude-pre-releases --json tagName -q '.[0].tagName')
         next=$(go-next-tag $latest --bump=patch)${suffix}
+        sdk=$(go list -m -json github.com/idelchi/aura/sdk | jq -r .Version)
 
         git tag -d ${next} || true
         gh release delete ${next} --yes --cleanup-tag || true
@@ -173,20 +174,20 @@ tasks:
         git tag -d ${next}${suffix} || true
         gh release delete ${next}${suffix} --yes --cleanup-tag || true
 
-        git tag -d sdk/${next}${suffix} || true
-        gh release delete sdk/${next}${suffix} --yes --cleanup-tag || true
+        git tag -d sdk/${sdk} || true
+        gh release delete sdk/${sdk} --yes --cleanup-tag || true
 
         git push origin :refs/tags/${next}
         git push origin :refs/tags/${next}${suffix}
 
         git tag ${next}
 
-        git tag -d sdk/${next} || true
-        git tag sdk/${next}
-        git push origin --delete sdk/${next} || true
+        git tag -d sdk/${sdk} || true
+        git tag sdk/${sdk}
+        git push origin --delete sdk/${sdk} || true
 
+        git push origin sdk/${sdk} -o ci.skip
         git push origin ${next}
-        git push origin sdk/${next} -o ci.skip
 
         # docker compose run --rm --remove-orphans goreleaser
 

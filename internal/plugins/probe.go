@@ -2,63 +2,36 @@ package plugins
 
 import (
 	"fmt"
-	"path"
-	"reflect"
-	"strings"
+	"go/constant"
+	"go/types"
 
-	"github.com/cogentcore/yaegi/interp"
-	"github.com/cogentcore/yaegi/stdlib"
+	"github.com/traefik/yaegi/v2/vm"
 
 	"github.com/idelchi/aura/sdk"
-	"github.com/idelchi/godyl/pkg/path/file"
-	"github.com/idelchi/godyl/pkg/path/folder"
 )
 
-// sdkVersionImportPath is the import path for the sdk/version sub-package.
-const sdkVersionImportPath = "github.com/idelchi/aura/sdk/version"
-
-// copySDKVersionToGoPath copies the vendored sdk/version/version.go into the
-// top-level GOPATH so Yaegi can import it. Returns nil when no vendored SDK
-// exists (in-repo test plugins without vendor/).
-func copySDKVersionToGoPath(pluginDir, goPath string) error {
-	src := folder.New(pluginDir, "vendor", "github.com", "idelchi", "aura", "sdk", "version").WithFile("version.go")
-
-	if !file.New(src.Path()).Exists() {
-		return nil
-	}
-
-	data, err := file.New(src.Path()).Read()
-	if err != nil {
-		return fmt.Errorf("reading vendored sdk/version: %w", err)
-	}
-
-	dst := folder.New(goPath, "src", "github.com", "idelchi", "aura", "sdk", "version")
-
-	if err := dst.Create(); err != nil {
-		return fmt.Errorf("creating sdk/version in GOPATH: %w", err)
-	}
-
-	return dst.WithFile("version.go").Write(data, 0o644)
-}
-
-// probeSDKVersion imports sdk/version via Yaegi and returns the Version constant.
-// Returns "" when the package is not available (no vendored SDK).
-func probeSDKVersion(i *interp.Interpreter) string {
-	if _, err := i.Eval(fmt.Sprintf(`import %q`, sdkVersionImportPath)); err != nil {
+// probeSDKVersion reads the plugin's type-checked version constant, not the host copy.
+func probeSDKVersion(p *vm.Plugin) string {
+	seen := map[*types.Package]bool{}
+	var visit func(*types.Package) string
+	visit = func(pkg *types.Package) string {
+		if seen[pkg] {
+			return ""
+		}
+		seen[pkg] = true
+		if pkg.Path() == "github.com/idelchi/aura/sdk/version" {
+			if c, ok := pkg.Scope().Lookup("Version").(*types.Const); ok {
+				return constant.StringVal(c.Val())
+			}
+		}
+		for _, imp := range pkg.Imports() {
+			if value := visit(imp); value != "" {
+				return value
+			}
+		}
 		return ""
 	}
-
-	v, err := i.Eval("version.Version")
-	if err != nil {
-		return ""
-	}
-
-	s, ok := reflect.TypeAssert[string](v)
-	if !ok {
-		return ""
-	}
-
-	return s
+	return visit(p.Pkg.Pkg)
 }
 
 // Capabilities describes what a plugin exports.
@@ -69,66 +42,53 @@ type Capabilities struct {
 	CommandName string   // empty if no command
 }
 
-// ProbeCapabilities discovers which exports a plugin directory implements
-// without creating a full Plugin struct.
-// Creates a throwaway Yaegi interpreter — suitable for CLI commands, not hot paths.
-func ProbeCapabilities(dir string) (Capabilities, error) {
-	modulePath, err := readModulePath(dir)
+// ProbeCapabilities discovers plugin exports without granting environment or process execution.
+func ProbeCapabilities(dir string) (caps Capabilities, err error) {
+	defer func() {
+		if value := recover(); value != nil {
+			err = fmt.Errorf("plugin metadata panic: %v", value)
+		}
+	}()
+	path, err := readModulePath(dir)
 	if err != nil {
 		return Capabilities{}, err
 	}
-
-	basePkg := strings.ReplaceAll(path.Base(modulePath), "-", "_")
-
-	gp, err := folder.CreateRandomInDir("", "aura-plugin-probe-*")
+	registerSDK()
+	engine, err := vm.Load(vm.Options{
+		Dir:    dir,
+		Root:   dir,
+		Cancel: true,
+		Env:    []string{},
+		Exec:   vm.ExecMock,
+		Modes:  map[string]vm.Mode{"github.com/idelchi/aura/sdk": vm.ModeNative},
+	}, path)
 	if err != nil {
-		return Capabilities{}, fmt.Errorf("creating probe GOPATH: %w", err)
-	}
-
-	goPath := gp.Path()
-	defer folder.New(goPath).Remove()
-
-	if err := copyPluginToGoPath(dir, folder.New(goPath, "src", modulePath).Path()); err != nil {
 		return Capabilities{}, err
 	}
-
-	if err := copySDKVersionToGoPath(dir, goPath); err != nil {
-		return Capabilities{}, err
-	}
-
-	i := interp.New(interp.Options{GoPath: goPath})
-	i.Use(stdlib.Symbols)
-	i.Use(sdk.Symbols)
-
-	if _, err := i.Eval(fmt.Sprintf(`import %q`, modulePath)); err != nil {
-		return Capabilities{}, err
-	}
-
-	var caps Capabilities
-
-	caps.SDKVersion = probeSDKVersion(i)
-
-	// Probe hooks.
-	for _, def := range KnownTimingNames() {
-		symbol := fmt.Sprintf("%s.%s", basePkg, def.Name)
-		if _, err := i.Eval(symbol); err == nil {
+	defer engine.Close()
+	p := &Plugin{engine: engine}
+	caps = Capabilities{SDKVersion: probeSDKVersion(engine)}
+	for _, def := range timingRegistry {
+		if engine.Pkg.Func(def.Name) != nil {
+			if _, err := p.function(def.Name, def.signature); err != nil {
+				return caps, err
+			}
 			caps.Hooks = append(caps.Hooks, def.Timing.String())
 		}
 	}
-
-	// Probe tool.
-	if v, err := i.Eval(basePkg + ".Schema"); err == nil {
-		if fn, ok := reflect.TypeAssert[func() sdk.ToolSchema](v); ok {
-			caps.ToolName = fn().Name
+	if engine.Pkg.Func("Schema") != nil {
+		value, err := bind[func() sdk.ToolSchema](p, "Schema")
+		if err != nil {
+			return caps, err
 		}
+		caps.ToolName = value().Name
 	}
-
-	// Probe command.
-	if v, err := i.Eval(basePkg + ".Command"); err == nil {
-		if fn, ok := reflect.TypeAssert[func() sdk.CommandSchema](v); ok {
-			caps.CommandName = fn().Name
+	if engine.Pkg.Func("Command") != nil {
+		value, err := bind[func() sdk.CommandSchema](p, "Command")
+		if err != nil {
+			return caps, err
 		}
+		caps.CommandName = value().Name
 	}
-
 	return caps, nil
 }

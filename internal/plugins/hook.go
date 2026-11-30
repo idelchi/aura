@@ -62,7 +62,7 @@ type Hook struct {
 	beforeCompaction func(context.Context, sdk.BeforeCompactionContext) (sdk.Result, error)
 	onTransform      func(context.Context, sdk.TransformContext) ([]sdk.Message, error)
 
-	injectEnv    func(env.Env)
+	environment  func(env.Env) map[string]string
 	pluginConfig map[string]any
 }
 
@@ -142,13 +142,12 @@ func (h *Hook) prepareAndDispatch(ctx context.Context, state *injector.State) (s
 		return sdk.Result{}, nil, false
 	}
 
-	if h.injectEnv != nil {
-		h.injectEnv(task.EnvFromContext(ctx))
-	}
-
 	sdkCtx := BuildSDKContext(state)
 
 	sdkCtx.PluginConfig = h.pluginConfig
+	if h.environment != nil {
+		sdkCtx.Env = h.environment(task.EnvFromContext(ctx))
+	}
 
 	result, err := DispatchHook(h, ctx, state, sdkCtx)
 
@@ -418,13 +417,12 @@ func (h *Hook) CheckBeforeTool(
 		return nil, nil
 	}
 
-	if h.injectEnv != nil {
-		h.injectEnv(task.EnvFromContext(ctx))
-	}
-
 	sdkCtx := BuildSDKContext(state)
 
 	sdkCtx.PluginConfig = h.pluginConfig
+	if h.environment != nil {
+		sdkCtx.Env = h.environment(task.EnvFromContext(ctx))
+	}
 
 	result, err := safeCall(func() (sdk.BeforeToolResult, error) {
 		return h.beforeTool(ctx, sdk.BeforeToolContext{
@@ -474,13 +472,12 @@ func (h *Hook) TransformMessages(
 		return messages, nil
 	}
 
-	if h.injectEnv != nil {
-		h.injectEnv(task.EnvFromContext(ctx))
-	}
-
 	sdkCtx := BuildSDKContext(state)
 
 	sdkCtx.PluginConfig = h.pluginConfig
+	if h.environment != nil {
+		sdkCtx.Env = h.environment(task.EnvFromContext(ctx))
+	}
 
 	result, err := safeCall(func() ([]sdk.Message, error) {
 		return h.onTransform(ctx, sdk.TransformContext{

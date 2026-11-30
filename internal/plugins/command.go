@@ -14,7 +14,7 @@ import (
 type PluginCommand struct {
 	schema       sdk.CommandSchema
 	execute      func(context.Context, string, sdk.Context) (sdk.CommandResult, error)
-	injectEnv    func(env.Env)
+	environment  func(env.Env) map[string]string
 	pluginConfig map[string]any
 }
 
@@ -33,9 +33,8 @@ func (pc *PluginCommand) ToSlashCommand() slash.Command {
 			sdkCtx := buildSDKContextFromSlash(sctx)
 
 			sdkCtx.PluginConfig = pc.pluginConfig
-
-			if pc.injectEnv != nil {
-				pc.injectEnv(task.EnvFromContext(ctx))
+			if pc.environment != nil {
+				sdkCtx.Env = pc.environment(task.EnvFromContext(ctx))
 			}
 
 			result, err := safeCall(func() (sdk.CommandResult, error) {

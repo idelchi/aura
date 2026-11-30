@@ -2,10 +2,7 @@ package plugins
 
 import (
 	"context"
-	"fmt"
 	"maps"
-	"os"
-	"reflect"
 	"slices"
 
 	"github.com/idelchi/aura/internal/config"
@@ -35,9 +32,9 @@ type PluginTool struct {
 	params       tool.Parameters
 	pluginConfig map[string]any
 
-	execute   func(context.Context, sdk.Context, map[string]any) (string, error)
-	paths     func(map[string]any) (sdk.ToolPaths, error)
-	injectEnv func(env.Env)
+	execute     func(context.Context, sdk.Context, map[string]any) (string, error)
+	paths       func(map[string]any) (sdk.ToolPaths, error)
+	environment func(env.Env) map[string]string
 }
 
 func (t *PluginTool) Name() string { return t.name }
@@ -69,10 +66,6 @@ func (t *PluginTool) Execute(ctx context.Context, args map[string]any) (string, 
 		return "", err
 	}
 
-	if t.injectEnv != nil {
-		t.injectEnv(task.EnvFromContext(ctx))
-	}
-
 	// Build sdk.Context from the Go context (injected by assistant).
 	var sdkCtx sdk.Context
 
@@ -81,6 +74,9 @@ func (t *PluginTool) Execute(ctx context.Context, args map[string]any) (string, 
 	}
 
 	sdkCtx.PluginConfig = t.pluginConfig
+	if t.environment != nil {
+		sdkCtx.Env = t.environment(task.EnvFromContext(ctx))
+	}
 
 	if sdkCtx.Workdir == "" {
 		sdkCtx.Workdir = tool.WorkDirFromContext(ctx)
@@ -171,133 +167,66 @@ func (t *PluginTool) Post(ctx context.Context, args map[string]any) {
 // probeTool looks for Schema and Execute exports in the plugin interpreter.
 // If Schema is found, Execute is required. Paths is optional.
 func (p *Plugin) probeTool(cfg config.Plugin) error {
-	schemaVal, err := p.interp.Eval(p.basePkg + ".Schema")
+	if p.engine.Pkg.Func("Schema") == nil {
+		return nil
+	}
+	schema, err := bind[func() sdk.ToolSchema](p, "Schema")
 	if err != nil {
-		return nil // no tool export — that's fine
+		return err
 	}
-
-	schemaFn, ok := reflect.TypeAssert[func() sdk.ToolSchema](schemaVal)
-	if !ok {
-		return fmt.Errorf("plugin %q: Schema has wrong signature, expected func() sdk.ToolSchema", p.name)
-	}
-
-	execVal, err := p.interp.Eval(p.basePkg + ".Execute")
+	execute, err := bind[func(context.Context, sdk.Context, map[string]any) (string, error)](p, "Execute")
 	if err != nil {
-		return fmt.Errorf("plugin %q: exports Schema but no Execute function", p.name)
+		return err
 	}
-
-	execFn, ok := reflect.TypeAssert[func(context.Context, sdk.Context, map[string]any) (string, error)](execVal)
-	if !ok {
-		return fmt.Errorf(
-			"plugin %q: Execute has wrong signature, expected func(context.Context, sdk.Context, map[string]any) (string, error)",
-			p.name,
-		)
-	}
-
-	// Optional: Paths for sandbox + filetime.
-	var pathsFn func(map[string]any) (sdk.ToolPaths, error)
-
-	if v, err := p.interp.Eval(p.basePkg + ".Paths"); err == nil {
-		if fn, ok := reflect.TypeAssert[func(map[string]any) (sdk.ToolPaths, error)](v); ok {
-			pathsFn = fn
-		} else {
-			fmt.Fprintf(
-				os.Stderr,
-				"warning: plugin %s exports Paths with wrong signature (got %T), ignoring\n",
-				p.name,
-				v.Interface(),
-			)
+	var paths func(map[string]any) (sdk.ToolPaths, error)
+	if p.engine.Pkg.Func("Paths") != nil {
+		paths, err = bind[func(map[string]any) (sdk.ToolPaths, error)](p, "Paths")
+		if err != nil {
+			return err
 		}
 	}
-
-	// Optional: Init for runtime config injection.
-	if v, err := p.interp.Eval(p.basePkg + ".Init"); err == nil {
-		if fn, ok := reflect.TypeAssert[func(sdk.ToolConfig)](v); ok {
-			home, _ := folder.Home()
-			homeDir := home.Path()
-			fn(sdk.ToolConfig{
-				HomeDir:   homeDir,
-				ConfigDir: p.configDir,
-			})
-		} else {
-			fmt.Fprintf(
-				os.Stderr,
-				"warning: plugin %s exports Init with wrong signature (got %T), ignoring\n",
-				p.name,
-				v.Interface(),
-			)
+	if p.engine.Pkg.Func("Init") != nil {
+		initialize, err := bind[func(sdk.ToolConfig)](p, "Init")
+		if err != nil {
+			return err
 		}
-	}
-
-	// Optional: Available override (default true).
-	available := true
-
-	if v, err := p.interp.Eval(p.basePkg + ".Available"); err == nil {
-		if fn, ok := reflect.TypeAssert[func() bool](v); ok {
-			available = fn()
-		} else {
-			fmt.Fprintf(
-				os.Stderr,
-				"warning: plugin %s exports Available with wrong signature (got %T), ignoring\n",
-				p.name,
-				v.Interface(),
-			)
+		home, err := folder.Home()
+		if err != nil {
+			return err
 		}
+		initialize(sdk.ToolConfig{HomeDir: home.Path(), ConfigDir: p.configDir})
 	}
-
-	// Optional: Sandboxable override (default true).
-	sandboxable := true
-
-	if v, err := p.interp.Eval(p.basePkg + ".Sandboxable"); err == nil {
-		if fn, ok := reflect.TypeAssert[func() bool](v); ok {
-			sandboxable = fn()
-		} else {
-			fmt.Fprintf(
-				os.Stderr,
-				"warning: plugin %s exports Sandboxable with wrong signature (got %T), ignoring\n",
-				p.name,
-				v.Interface(),
-			)
+	available, sandboxable, parallel := true, true, true
+	for _, setting := range []struct {
+		name  string
+		value *bool
+	}{
+		{"Available", &available}, {"Sandboxable", &sandboxable}, {"Parallel", &parallel},
+	} {
+		if p.engine.Pkg.Func(setting.name) == nil {
+			continue
 		}
-	}
-
-	// Optional: Parallel override (default true).
-	parallel := true
-
-	if v, err := p.interp.Eval(p.basePkg + ".Parallel"); err == nil {
-		if fn, ok := reflect.TypeAssert[func() bool](v); ok {
-			parallel = fn()
-		} else {
-			fmt.Fprintf(
-				os.Stderr,
-				"warning: plugin %s exports Parallel with wrong signature (got %T), ignoring\n",
-				p.name,
-				v.Interface(),
-			)
+		value, err := bind[func() bool](p, setting.name)
+		if err != nil {
+			return err
 		}
+		*setting.value = value()
 	}
-
-	sdkSchema := schemaFn()
-
+	definition := schema()
 	p.tool = &PluginTool{
-		Text: tool.Text{
-			Description: sdkSchema.Description,
-			Usage:       sdkSchema.Usage,
-			Examples:    sdkSchema.Examples,
-		},
-		name:         sdkSchema.Name,
+		Text:         tool.Text{Description: definition.Description, Usage: definition.Usage, Examples: definition.Examples},
+		name:         definition.Name,
 		override:     cfg.Override,
 		optIn:        cfg.OptIn,
 		available:    available,
 		sandboxable:  sandboxable,
 		parallel:     parallel,
-		params:       convertParams(sdkSchema),
+		params:       convertParams(definition),
 		pluginConfig: p.mergedConfig,
-		execute:      execFn,
-		paths:        pathsFn,
-		injectEnv:    p.InjectEnv,
+		execute:      execute,
+		paths:        paths,
+		environment:  p.environment,
 	}
-
 	return nil
 }
 

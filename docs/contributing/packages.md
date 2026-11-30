@@ -44,10 +44,10 @@ Aura's source splits into three top-level areas:
 Separate Go module (`sdk/go.mod`) with zero external dependencies. Defines:
 
 - **Types** (`sdk/sdk.go`) — `Result`, `Context`, `ToolCall`, hook context structs (`BeforeChatContext`, `AfterToolContext`, etc.), modification types
-- **Symbols** (`sdk/symbols.go`) — Yaegi reflection map for runtime type resolution
 - **Version** (`sdk/version/version.go`) — SDK version for compatibility checking between plugins and host
 
-Plugins import the SDK module directly. The host registers symbols via `interp.Use(sdk.Symbols)`.
+Plugins import and vendor the SDK module directly. `internal/plugins/native.go` registers host SDK types with Yaegi v2;
+the SDK itself has no interpreter dependency.
 
 ## Where to Put New Code
 

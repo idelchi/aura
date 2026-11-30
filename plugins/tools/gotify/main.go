@@ -9,7 +9,7 @@ import (
 )
 
 // Execute sends a push notification via the Gotify REST API.
-func Execute(ctx context.Context, _ sdk.Context, args map[string]any) (string, error) {
+func Execute(ctx context.Context, sc sdk.Context, args map[string]any) (string, error) {
 	baseURL := os.Getenv("GARFIELD_LABS_GOTIFY_URL")
 	if baseURL == "" {
 		return "", fmt.Errorf("GARFIELD_LABS_GOTIFY_URL is not set — load it via aura --env-file")
@@ -40,7 +40,11 @@ func Execute(ctx context.Context, _ sdk.Context, args map[string]any) (string, e
 		return "", err
 	}
 
-	if minRaw := os.Getenv("GOTIFY_LOG_LEVEL"); minRaw != "" {
+	minRaw := os.Getenv("GOTIFY_LOG_LEVEL")
+	if value, ok := sc.Env["GOTIFY_LOG_LEVEL"]; ok {
+		minRaw = value
+	}
+	if minRaw != "" {
 		minLevel, err := ParseLevel(minRaw)
 		if err != nil {
 			return "", fmt.Errorf("invalid GOTIFY_LOG_LEVEL: %w", err)

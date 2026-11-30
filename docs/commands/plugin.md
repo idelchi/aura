@@ -19,7 +19,9 @@ aura plugins remove <name|pack> [name|pack...]
 
 ## Description
 
-Plugins are user-defined Go modules that hook into the conversation lifecycle via the [Yaegi](https://github.com/cogentcore/yaegi) interpreter. Use [`aura show plugins`]({{ site.baseurl }}/commands/show) to list and inspect installed plugins.
+Plugins are user-defined Go modules that hook into the conversation lifecycle via the
+[Yaegi v2](https://github.com/traefik/yaegi/tree/v2) interpreter. Use
+[`aura show plugins`]({{ site.baseurl }}/commands/show) to list and inspect installed plugins.
 
 See [Plugins]({{ site.baseurl }}/features/plugins) for details on writing plugins.
 

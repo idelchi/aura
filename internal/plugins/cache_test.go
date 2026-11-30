@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"github.com/idelchi/aura/internal/config"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -9,7 +10,14 @@ import (
 // TestCacheSelection covers lazy loading, all export types, state retention and failure atomicity.
 func TestCacheSelection(t *testing.T) {
 	t.Parallel()
-	source, err := filepath.Abs("testdata/selection/plugin.yaml")
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS("testdata/selection")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(filepath.Join(dir, "vendor/github.com/idelchi/aura/sdk"), os.DirFS("../../sdk")); err != nil {
+		t.Fatal(err)
+	}
+	source, err := filepath.Abs(filepath.Join(dir, "plugin.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -218,7 +218,7 @@ use `features.tools.call_limits` for limits that must span the whole conversatio
 | **SDK**         | `github.com/idelchi/aura/sdk`                                              |
 | **Stdlib**      | All standard library packages (`fmt`, `strings`, `net/http`, `time`, etc.) |
 | **Third-party** | Any package vendored via `go mod vendor`                                   |
-| **Restricted**  | `os/exec`, `syscall` — require unsafe mode (see below)                     |
+| **Restricted**  | `os/exec` — requires unsafe mode (see below); raw `syscall`/`unsafe` imports are unavailable |
 
 `os/exec` is blocked by default. Enable it:
 
@@ -230,6 +230,9 @@ plugins:
 
 Or: `aura --unsafe-plugins`
 
+This grants subprocess execution, not an unrestricted interpreter. The environment allowlist still applies;
+`env: ["*"]` grants environment access only. Plugins otherwise retain normal filesystem and network access.
+
 ## Environment Variables
 
 `os.Getenv` returns empty strings by default. Grant access in `plugin.yaml`:
@@ -240,7 +243,12 @@ env:
   - MY_API_URL
 ```
 
-Use `"*"` to grant access to all environment variables.
+Use `"*"` to grant access to all startup environment variables. Each VM gets its own snapshot when loaded; plugin
+`os.Setenv` calls do not change Aura's process environment.
+
+Task-level `env:` values are available in `sdk.Context.Env`, filtered through the same allowlist. The map is fresh for
+each invocation, so values from an earlier task do not linger. Read dynamic task settings from this map rather than
+`os.Getenv`; startup credentials still belong in `os.Getenv`. Gotify uses this distinction for `GOTIFY_LOG_LEVEL`.
 
 ## Plugin Feature Config
 
@@ -273,18 +281,28 @@ plugins:
 
 Access via `ctx.PluginConfig["key"].(int)` — YAML integers decode as Go `int`, not `float64`.
 
-## Limitations
+## Runtime
 
-- No generics — `slices.SortFunc`, `maps.Keys`, and similar generic stdlib functions are unsupported.
-- No `min`/`max` builtins — use `math.Min`/`math.Max`.
-- No cgo or assembly — plugins and vendored deps must be pure Go.
-- No range-over-func (Go 1.23 iterators).
-- Goroutines work but hooks must return synchronously; goroutines are fire-and-forget.
-- Panics are caught and surfaced as display-only errors.
+Aura uses upstream [Yaegi v2](https://github.com/traefik/yaegi/tree/v2), loading each module and its vendored dependencies
+in place. No temporary GOPATH or source copies are needed. Plugin code must be valid Go, and vendoring must match
+`go.mod`. This runtime uses SDK contract `0.1.0`; update and vendor installed plugins alongside Aura. Plugins still
+vendoring the old SDK are rejected with the existing SDK-version check.
+
+The SDK module version is independent of Aura's binary release. Bundled plugins require `sdk v0.1.0-beta`; `task release`
+publishes the SDK tag selected by Aura's `go.mod` before publishing the Aura tag. Publish both before refreshing plugins.
+
+Generics, `min`/`max`, integer loops and range-over-function iterators are supported. Aura binds SDK value types through
+v2's native package bridge and validates hook/tool signatures at load time. Task cancellation interrupts interpreted
+work; unloading a plugin closes its VM and stops VM-owned goroutines. Plugin state survives temporary exclusion from
+an agent's plugin selection, until the plugin is reloaded or closed.
+
+Plugins and their vendored dependencies must be pure Go. Native blocking calls are not forcibly interrupted. Aura uses
+the default VM mode, not v2's optional AOT library copies, so reflection-heavy third-party libraries still need testing;
+custom JSON methods and wrapped error types are covered by Aura's runtime tests. Panics are reported as plugin errors.
 
 ## Example Plugins
 
-The repository includes examples under `.aura/plugins/` (not installed by `aura init`):
+The repository includes plugin source under `plugins/` (not installed by `aura init`):
 
 **Injectors:**
 

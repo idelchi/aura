@@ -27,6 +27,9 @@ func selectionAssistant(t *testing.T) *Assistant {
 	if err := os.CopyFS(filepath.Join(home, "plugins/selection"), os.DirFS("../plugins/testdata/selection")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.CopyFS(filepath.Join(home, "plugins/selection/vendor/github.com/idelchi/aura/sdk"), os.DirFS("../../sdk")); err != nil {
+		t.Fatal(err)
+	}
 	files := map[string]string{
 		"config/agents/disabled.md": heredoc.Doc(`
 			---
