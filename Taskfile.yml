@@ -166,7 +166,7 @@ tasks:
 
         latest=$(gh release list -L 1 --exclude-pre-releases --json tagName -q '.[0].tagName')
         next=$(go-next-tag $latest --bump=patch)${suffix}
-        sdk=$(go list -m -json github.com/idelchi/aura/sdk | jq -r .Version)
+        sdk=$(go list -m -json github.com/idelchi/aura/sdk | jq -j .Version)
 
         git tag -d ${next} || true
         gh release delete ${next} --yes --cleanup-tag || true
