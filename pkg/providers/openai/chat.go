@@ -29,7 +29,7 @@ func (c *Client) Chat(
 	call := adapter.ToCall(req.Messages, req.Tools, true)
 	adapter.SetGeneration(&call, req.Generation)
 
-	opts, err := buildProviderOptions(req)
+	opts, err := buildProviderOptions(req, c.ResponsesAPI(req.Model.Name))
 	if err != nil {
 		return message.Message{}, usage.Usage{}, err
 	}
@@ -50,9 +50,8 @@ func (c *Client) Chat(
 }
 
 // buildProviderOptions sets OpenAI-specific options (reasoning effort, store).
-// Uses *ProviderOptions which works for both Chat Completions and Responses API paths.
-// Fantasy selects the API path based on model name (IsResponsesModel).
-func buildProviderOptions(req request.Request) (fantasy.ProviderOptions, error) {
+// Fantasy requires a different option type for each API.
+func buildProviderOptions(req request.Request, responsesAPI bool) (fantasy.ProviderOptions, error) {
 	opts := &fantasyopenai.ProviderOptions{}
 
 	hasOpts := false
@@ -78,6 +77,9 @@ func buildProviderOptions(req request.Request) (fantasy.ProviderOptions, error) 
 		return fantasy.ProviderOptions{}, nil
 	}
 
+	if responsesAPI {
+		return fantasy.ProviderOptions{fantasyopenai.Name: &fantasyopenai.ResponsesProviderOptions{ReasoningEffort: opts.ReasoningEffort, Store: opts.Store}}, nil
+	}
 	return fantasy.ProviderOptions{fantasyopenai.Name: opts}, nil
 }
 

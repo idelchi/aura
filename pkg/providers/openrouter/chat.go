@@ -9,6 +9,7 @@ import (
 	"github.com/idelchi/aura/pkg/llm/thinking"
 	"github.com/idelchi/aura/pkg/llm/usage"
 	"github.com/idelchi/aura/pkg/providers/adapter"
+	openaiProvider "github.com/idelchi/aura/pkg/providers/openai"
 
 	"charm.land/fantasy"
 	fantasyopenrouter "charm.land/fantasy/providers/openrouter"
@@ -28,7 +29,10 @@ func (c *Client) Chat(
 	call := adapter.ToCall(req.Messages, req.Tools, true)
 	adapter.SetGeneration(&call, req.Generation)
 
-	call.ProviderOptions = buildProviderOptions(req)
+	call.ProviderOptions, err = buildProviderOptions(req)
+	if err != nil {
+		return message.Message{}, usage.Usage{}, err
+	}
 
 	iter, err := lm.Stream(ctx, call)
 	if err != nil {
@@ -44,12 +48,22 @@ func (c *Client) Chat(
 }
 
 // buildProviderOptions sets OpenRouter-specific options (reasoning).
-func buildProviderOptions(req request.Request) fantasy.ProviderOptions {
-	if req.Think == nil || req.Think.IsUnset() || req.Think.IsOff() {
-		return nil
+func buildProviderOptions(req request.Request) (fantasy.ProviderOptions, error) {
+	format, err := openaiProvider.ChatResponseFormat(req.ResponseFormat)
+	if err != nil {
+		return nil, err
 	}
-
 	opts := &fantasyopenrouter.ProviderOptions{}
+	result := fantasy.ProviderOptions{fantasyopenrouter.Name: opts}
+	if req.ResponseFormat != nil && req.ResponseFormat.Type != "" {
+		opts.ExtraBody = map[string]any{"response_format": format}
+	}
+	if req.Think == nil || req.Think.IsUnset() || req.Think.IsOff() {
+		if len(opts.ExtraBody) == 0 {
+			return nil, nil
+		}
+		return result, nil
+	}
 
 	reasoning := &fantasyopenrouter.ReasoningOptions{
 		Enabled: fantasy.Opt(true),
@@ -65,7 +79,7 @@ func buildProviderOptions(req request.Request) fantasy.ProviderOptions {
 
 	opts.Reasoning = reasoning
 
-	return fantasy.ProviderOptions{fantasyopenrouter.Name: opts}
+	return result, nil
 }
 
 func openRouterReasoningEffort(effort thinking.Effort) fantasyopenrouter.ReasoningEffort {

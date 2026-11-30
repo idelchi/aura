@@ -6,6 +6,7 @@ import (
 
 	"github.com/idelchi/aura/pkg/llm/message"
 	"github.com/idelchi/aura/pkg/llm/request"
+	"github.com/idelchi/aura/pkg/llm/responseformat"
 	"github.com/idelchi/aura/pkg/llm/stream"
 	"github.com/idelchi/aura/pkg/llm/thinking"
 	"github.com/idelchi/aura/pkg/llm/usage"
@@ -52,6 +53,9 @@ func (c *Client) Chat(
 
 // buildProviderOptions sets Google-specific thinking options.
 func buildProviderOptions(req request.Request) (fantasy.ProviderOptions, error) {
+	if format := req.ResponseFormat; format != nil && format.Type != "" && format.Type != responseformat.Text {
+		return nil, fmt.Errorf("google response format %q is not supported by Aura's Fantasy streaming adapter", format.Type)
+	}
 	if req.Think == nil || req.Think.IsUnset() || req.Think.IsAuto() || req.Think.IsOff() {
 		return fantasy.ProviderOptions{}, nil
 	}

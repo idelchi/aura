@@ -47,13 +47,14 @@ func New(url, token, authFilePath string, timeout time.Duration) *Client {
 	)
 
 	// Fantasy provider for Chat (streaming via Responses API).
-	fp, err := fantasyopenai.New(
+	fpOpts := []fantasyopenai.Option{
 		fantasyopenai.WithHTTPClient(httpClient),
 		fantasyopenai.WithBaseURL(url),
 		fantasyopenai.WithUseResponsesAPI(),
 		// Codex serves Responses, including models newer than the SDK's list.
 		fantasyopenai.WithResponsesAPIFunc(func(string) bool { return true }),
-	)
+	}
+	fp, err := fantasyopenai.New(fpOpts...)
 	if err != nil {
 		debug.Log("[codex] fantasy provider init: %v", err)
 	}
@@ -62,9 +63,11 @@ func New(url, token, authFilePath string, timeout time.Duration) *Client {
 
 	return &Client{
 		inner: &openaiProvider.Client{
-			Client:     sdkClient,
-			HTTPClient: httpClient,
-			Fantasy:    fp,
+			Client:         sdkClient,
+			HTTPClient:     httpClient,
+			Fantasy:        fp,
+			FantasyOptions: fpOpts,
+			ResponsesAPI:   func(string) bool { return true },
 		},
 		baseURL: url,
 	}

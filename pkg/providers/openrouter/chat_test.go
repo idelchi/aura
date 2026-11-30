@@ -50,7 +50,10 @@ func TestBuildProviderOptionsThinking(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			opts := buildProviderOptions(request.Request{Think: tt.think.Ptr()})
+			opts, err := buildProviderOptions(request.Request{Think: tt.think.Ptr()})
+			if err != nil {
+				t.Fatal(err)
+			}
 			if !tt.wantOpts {
 				if opts != nil {
 					t.Fatalf("buildProviderOptions() = %#v, want nil", opts)

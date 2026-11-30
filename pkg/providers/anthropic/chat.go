@@ -3,6 +3,8 @@ package anthropic
 import (
 	"context"
 	"fmt"
+	sdk "github.com/anthropics/anthropic-sdk-go"
+	"github.com/idelchi/aura/pkg/llm/responseformat"
 
 	"github.com/idelchi/aura/internal/debug"
 	"github.com/idelchi/aura/pkg/llm/message"
@@ -67,11 +69,26 @@ func (c *Client) Chat(
 
 // buildProviderOptions sets Anthropic-specific thinking options.
 func buildProviderOptions(req request.Request) (fantasy.ProviderOptions, error) {
-	if req.Think == nil || req.Think.IsUnset() || req.Think.IsAuto() || req.Think.IsOff() {
-		return fantasy.ProviderOptions{}, nil
-	}
-
 	opts := &fanthropic.ProviderOptions{}
+	result := fantasy.ProviderOptions{fanthropic.Name: opts}
+	if format := req.ResponseFormat; format != nil {
+		switch format.Type {
+		case "", responseformat.Text:
+		case responseformat.JSONSchema:
+			if format.Schema == nil {
+				return nil, fmt.Errorf("json_schema response format requires a schema")
+			}
+			opts.ExtraBody = map[string]any{"output_config.format": sdk.JSONOutputFormatParam{Schema: format.Schema}}
+		default:
+			return nil, fmt.Errorf("anthropic response format %q is not supported; use json_schema", format.Type)
+		}
+	}
+	if req.Think == nil || req.Think.IsUnset() || req.Think.IsAuto() || req.Think.IsOff() {
+		if len(opts.ExtraBody) == 0 {
+			return fantasy.ProviderOptions{}, nil
+		}
+		return result, nil
+	}
 
 	if req.Generation != nil && req.Generation.ThinkBudget != nil {
 		opts.Thinking = &fanthropic.ThinkingProviderOption{
@@ -84,13 +101,16 @@ func buildProviderOptions(req request.Request) (fantasy.ProviderOptions, error) 
 		}
 
 		if !ok {
-			return fantasy.ProviderOptions{}, nil
+			if len(opts.ExtraBody) == 0 {
+				return fantasy.ProviderOptions{}, nil
+			}
+			return result, nil
 		}
 
 		opts.Effort = &effort
 	}
 
-	return fantasy.ProviderOptions{fanthropic.Name: opts}, nil
+	return result, nil
 }
 
 func anthropicEffort(value *thinking.Value) (fanthropic.Effort, bool, error) {

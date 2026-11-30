@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/idelchi/aura/pkg/llm/message"
 	"github.com/idelchi/aura/pkg/llm/model"
 	"github.com/idelchi/aura/pkg/llm/request"
+	"github.com/idelchi/aura/pkg/llm/responseformat"
 	"github.com/idelchi/aura/pkg/llm/roles"
 	"github.com/idelchi/aura/pkg/llm/thinking"
 
@@ -26,6 +28,18 @@ func TestChatUsesResponsesForNewModel(t *testing.T) {
 	seen := false
 	client.inner.HTTPClient.Transport = endpointProbe(func(r *http.Request) (*http.Response, error) {
 		seen = true
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		text, ok := body["text"].(map[string]any)
+		if !ok {
+			t.Fatal("response format missing")
+		}
+		format, ok := text["format"].(map[string]any)
+		if !ok || format["type"] != "json_object" || body["store"] != false || body["instructions"] != "test instructions" {
+			t.Errorf("response format or Codex settings lost: %#v", body)
+		}
 		if r.URL.Path != "/responses" {
 			t.Errorf("Codex endpoint = %q, want /responses", r.URL.Path)
 		}
@@ -37,8 +51,9 @@ func TestChatUsesResponsesForNewModel(t *testing.T) {
 		}, nil
 	})
 	_, _, err := client.Chat(t.Context(), request.Request{
-		Model:    model.Model{Name: "future-codex-model"},
-		Messages: message.Messages{{Role: roles.User, Content: "Hello"}},
+		Model:          model.Model{Name: "future-codex-model"},
+		Messages:       message.Messages{{Role: roles.System, Content: "test instructions"}, {Role: roles.User, Content: "Hello"}},
+		ResponseFormat: &responseformat.ResponseFormat{Type: responseformat.JSONObject},
 	}, nil)
 	if !seen || err == nil || !strings.Contains(err.Error(), "wire inspected") {
 		t.Fatalf("Codex request did not reach transport: %v", err)

@@ -50,14 +50,15 @@ func New(token string, timeout time.Duration) *Client {
 	)
 
 	// Fantasy providers for Chat (streaming)
-	fantasyOpenAI := initFantasyProvider(fantasyopenai.New(
+	openaiOptions := []fantasyopenai.Option{
 		fantasyopenai.WithHTTPClient(httpClient),
 		fantasyopenai.WithBaseURL(placeholder),
 		fantasyopenai.WithUseResponsesAPI(),
 		// Chat already checks Copilot's supported_endpoints. Do not let the
 		// SDK's separate model-name heuristic route a newer model elsewhere.
 		fantasyopenai.WithResponsesAPIFunc(func(string) bool { return true }),
-	))
+	}
+	fantasyOpenAI := initFantasyProvider(fantasyopenai.New(openaiOptions...))
 
 	fantasyAnthropic := initFantasyProvider(fanthropic.New(
 		fanthropic.WithHTTPClient(httpClient),
@@ -71,9 +72,11 @@ func New(token string, timeout time.Duration) *Client {
 
 	return &Client{
 		openai: &openaiProvider.Client{
-			Client:     openaiClient,
-			HTTPClient: httpClient,
-			Fantasy:    fantasyOpenAI,
+			Client:         openaiClient,
+			HTTPClient:     httpClient,
+			Fantasy:        fantasyOpenAI,
+			FantasyOptions: openaiOptions,
+			ResponsesAPI:   func(string) bool { return true },
 		},
 		anthropic: &anthropicProvider.Client{
 			Client:  anthropicClient,

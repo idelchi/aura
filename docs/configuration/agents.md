@@ -41,7 +41,7 @@ model:
 
 response_format: # Constrain LLM output format (optional)
   type: json_schema # "text" (default), "json_object", or "json_schema"
-  name: my_output # Schema name (required for json_schema)
+  name: my_output # Schema name (defaults to "response")
   schema: # JSON Schema as YAML
     type: object
     properties:
@@ -91,6 +91,16 @@ features: # Override global feature defaults (deep merge)
 The Markdown body below the frontmatter becomes the agent's prompt template. The `system` field selects a system prompt from `prompts/system/`.
 
 Aura recognizes the provider-neutral efforts `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`. The resolved provider and model determine which efforts are supported; Aura rejects an explicit effort outside that reported set. See [Thinking]({{ site.baseurl }}/features/thinking) for provider-specific behavior.
+
+## Structured output
+
+`response_format` reaches OpenAI Chat Completions and Responses (including Codex and Copilot), OpenRouter, and
+Anthropic without replacing the normal streaming and tool-call path. Anthropic accepts `json_schema`, but not
+`json_object`. Model support and schema restrictions still depend on the upstream API.
+
+Google's Fantasy streaming adapter cannot carry a response format; Aura reports that limitation explicitly for JSON
+requests. An omitted format or `text` keeps ordinary chat behavior. Ollama, llama.cpp and llama-swap use their native
+format support.
 
 ## Inheritance
 

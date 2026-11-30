@@ -21,7 +21,7 @@ import (
 // Codex backend requires the instructions field explicitly (unlike standard OpenAI
 // which accepts system messages in the input array).
 func (c *Client) Chat(ctx context.Context, req request.Request, fn stream.Func) (message.Message, usage.Usage, error) {
-	lm, err := c.inner.Fantasy.LanguageModel(ctx, req.Model.Name)
+	lm, err := c.inner.LanguageModel(ctx, req)
 	if err != nil {
 		return message.Message{}, usage.Usage{}, adapter.MapError(err)
 	}

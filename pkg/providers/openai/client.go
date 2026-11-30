@@ -24,7 +24,8 @@ type Client struct {
 	HTTPClient *http.Client
 
 	Fantasy        fantasy.Provider
-	fantasyOptions []fantasyopenai.Option
+	FantasyOptions []fantasyopenai.Option
+	ResponsesAPI   func(string) bool
 }
 
 const defaultBaseURL = "https://api.openai.com/v1"
@@ -70,10 +71,10 @@ func New(baseURL, token string, timeout time.Duration, headers map[string]string
 	if token != "" {
 		fpOpts = append(fpOpts, fantasyopenai.WithAPIKey(token))
 	}
+	responsesAPI := fantasyopenai.IsResponsesModel
 	if api != "" {
-		fpOpts = append(fpOpts, fantasyopenai.WithResponsesAPIFunc(func(string) bool {
-			return api == "responses"
-		}))
+		responsesAPI = func(string) bool { return api == "responses" }
+		fpOpts = append(fpOpts, fantasyopenai.WithResponsesAPIFunc(responsesAPI))
 	}
 
 	fp, err := fantasyopenai.New(fpOpts...)
@@ -87,7 +88,8 @@ func New(baseURL, token string, timeout time.Duration, headers map[string]string
 		Client:         openai.NewClient(sdkOpts...),
 		HTTPClient:     httpClient,
 		Fantasy:        fp,
-		fantasyOptions: fpOpts,
+		FantasyOptions: fpOpts,
+		ResponsesAPI:   responsesAPI,
 	}
 }
 
@@ -95,10 +97,15 @@ func New(baseURL, token string, timeout time.Duration, headers map[string]string
 // Numeric thinking budgets are an extension supported by compatible servers, not the OpenAI API.
 func (c *Client) LanguageModel(ctx context.Context, req request.Request) (fantasy.LanguageModel, error) {
 	provider := c.Fantasy
+	sdkOpts, err := ResponseFormatOptions(req.ResponseFormat, c.ResponsesAPI(req.Model.Name))
+	if err != nil {
+		return nil, err
+	}
 	if g := req.Generation; g != nil && g.ThinkBudget != nil {
-		opts := append(slices.Clone(c.fantasyOptions), fantasyopenai.WithSDKOptions(
-			option.WithJSONSet("thinking_budget_tokens", *g.ThinkBudget),
-		))
+		sdkOpts = append(sdkOpts, option.WithJSONSet("thinking_budget_tokens", *g.ThinkBudget))
+	}
+	if len(sdkOpts) > 0 {
+		opts := append(slices.Clone(c.FantasyOptions), fantasyopenai.WithSDKOptions(sdkOpts...))
 		var err error
 		provider, err = fantasyopenai.New(opts...)
 		if err != nil {
