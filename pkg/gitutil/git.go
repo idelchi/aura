@@ -14,18 +14,10 @@ import (
 // Clone clones a git repository into target with the auth chain.
 // ref is optional (branch or tag name); empty means default branch.
 func Clone(repoURL, target, ref string) error {
-	methods := authChain(repoURL)
+	return clone(repoURL, target, ref, authChain(repoURL))
+}
 
-	opts := &git.CloneOptions{
-		URL: repoURL,
-	}
-
-	if ref != "" {
-		// Try as branch first; if clone fails, retry as tag.
-		opts.ReferenceName = plumbing.NewBranchReferenceName(ref)
-		opts.SingleBranch = true
-	}
-
+func clone(repoURL, target, ref string, methods []authMethod) error {
 	var lastErr error
 
 	for _, m := range methods {
@@ -36,19 +28,34 @@ func Clone(repoURL, target, ref string) error {
 			continue
 		}
 
-		opts.Auth = auth
+		opts := &git.CloneOptions{URL: repoURL, Auth: auth}
+		if ref != "" {
+			opts.ReferenceName = plumbing.NewBranchReferenceName(ref)
+			opts.SingleBranch = true
+		}
 
 		_, err = git.PlainClone(target, false, opts)
-		if err != nil && ref != "" && opts.ReferenceName == plumbing.NewBranchReferenceName(ref) {
-			// Branch didn't work — try as tag.
+		if ref != "" && missingReference(err) {
+			// Authentication succeeded, but this may be a tag instead of a branch.
 			opts.ReferenceName = plumbing.NewTagReferenceName(ref)
 
 			folder.New(target).Remove()
 
 			_, err = git.PlainClone(target, false, opts)
+			if missingReference(err) {
+				folder.New(target).Remove()
+
+				return fmt.Errorf("ref %q not found in %s (no branch or tag): %w", ref, repoURL, err)
+			}
 		}
 
 		if err != nil {
+			if !errors.Is(err, transport.ErrAuthenticationRequired) &&
+				!errors.Is(err, transport.ErrAuthorizationFailed) &&
+				!errors.Is(err, transport.ErrRepositoryNotFound) {
+				return fmt.Errorf("clone: %w", err)
+			}
+
 			lastErr = fmt.Errorf("%s: %w", m.name, err)
 
 			folder.New(target).Remove()
@@ -60,6 +67,10 @@ func Clone(repoURL, target, ref string) error {
 	}
 
 	return fmt.Errorf("auth exhausted: %w", lastErr)
+}
+
+func missingReference(err error) bool {
+	return errors.Is(err, plumbing.ErrReferenceNotFound) || errors.Is(err, git.NoMatchingRefSpecError{})
 }
 
 // Pull fetches and pulls the latest changes for an existing git repo.
