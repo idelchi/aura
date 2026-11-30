@@ -7,8 +7,8 @@ import (
 )
 
 // IsSDKCompatible checks whether the host SDK version satisfies the plugin's
-// requirement within the same minor version. A plugin vendoring SDK 0.1.0 is
-// compatible with any host 0.1.x (same minor, patch >= plugin's patch).
+// requirement within the same minor version. A plugin vendoring SDK 0.0.1 is
+// compatible with any host 0.0.x (same minor, patch >= plugin's patch).
 //
 // Returns nil when pluginVersion is empty (in-repo plugins without a vendored SDK).
 func IsSDKCompatible(pluginVersion, hostVersion string) error {

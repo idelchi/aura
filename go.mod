@@ -33,7 +33,7 @@ require (
 	github.com/google/jsonschema-go v0.4.2
 	github.com/google/renameio/v2 v2.0.2
 	github.com/google/shlex v0.0.0-20191202100458-e7afc7fbc510
-	github.com/idelchi/aura/sdk v0.1.0-beta
+	github.com/idelchi/aura/sdk v0.0.1-beta
 	github.com/idelchi/go-gitignore v0.1.0
 	github.com/idelchi/godyl v0.2.3
 	github.com/invopop/jsonschema v0.14.0

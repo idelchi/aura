@@ -285,11 +285,10 @@ Access via `ctx.PluginConfig["key"].(int)` — YAML integers decode as Go `int`,
 
 Aura uses upstream [Yaegi v2](https://github.com/traefik/yaegi/tree/v2), loading each module and its vendored dependencies
 in place. No temporary GOPATH or source copies are needed. Plugin code must be valid Go, and vendoring must match
-`go.mod`. This runtime uses SDK contract `0.1.0`; update and vendor installed plugins alongside Aura. Plugins still
-vendoring the old SDK are rejected with the existing SDK-version check.
+`go.mod`. Update Aura and its installed plugins together so they use the updated SDK and task-environment behavior.
 
-The SDK module version is independent of Aura's binary release. Bundled plugins require `sdk v0.1.0-beta`; `task release`
-publishes the SDK tag selected by Aura's `go.mod` before publishing the Aura tag. Publish both before refreshing plugins.
+`task release` publishes the SDK tag selected by Aura's `go.mod` before publishing the Aura tag. Publish both before
+refreshing plugins.
 
 Generics, `min`/`max`, integer loops and range-over-function iterators are supported. Aura binds SDK value types through
 v2's native package bridge and validates hook/tool signatures at load time. Task cancellation interrupts interpreted

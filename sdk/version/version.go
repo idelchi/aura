@@ -6,4 +6,4 @@ package version
 // at load time.
 //
 // Bump patch for fixes, minor for additive changes, major for breaking changes.
-const Version = "0.1.0"
+const Version = "0.0.1"

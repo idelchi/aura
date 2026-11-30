@@ -124,7 +124,7 @@ func TestGotifyTaskThreshold(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "vendor/modules.txt"), []byte("# github.com/MakeNowJust/heredoc/v2 v2.0.1\n## explicit; go 1.12\ngithub.com/MakeNowJust/heredoc/v2\n# github.com/idelchi/aura/sdk v0.1.0-beta\n## explicit; go 1.25\ngithub.com/idelchi/aura/sdk\ngithub.com/idelchi/aura/sdk/version\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "vendor/modules.txt"), []byte("# github.com/MakeNowJust/heredoc/v2 v2.0.1\n## explicit; go 1.12\ngithub.com/MakeNowJust/heredoc/v2\n# github.com/idelchi/aura/sdk v0.0.1-beta\n## explicit; go 1.25\ngithub.com/idelchi/aura/sdk\ngithub.com/idelchi/aura/sdk/version\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	p, err := Load("gotify", config.Plugin{Source: filepath.Join(dir, "plugin.yaml"), Env: []string{"GARFIELD_LABS_GOTIFY_URL", "GARFIELD_LABS_GOTIFY_TOKEN", "GOTIFY_LOG_LEVEL"}}, false, "", nil)
@@ -196,7 +196,7 @@ import "github.com/idelchi/aura/sdk"
 func Schema()sdk.ToolSchema{return sdk.ToolSchema{Name:"Probe"}}
 `)
 	path := filepath.Join(dir, "vendor/github.com/idelchi/aura/sdk/version/version.go")
-	if err := os.WriteFile(path, []byte("package version\nconst Version=\"0.0.0\"\n"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte("package version\nconst Version=\"0.0.2\"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Load("probe", config.Plugin{Source: filepath.Join(dir, "plugin.yaml")}, false, "", nil); err == nil || !strings.Contains(err.Error(), "requires SDK") {

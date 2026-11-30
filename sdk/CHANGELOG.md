@@ -1,6 +1,6 @@
 # SDK Changelog
 
-## 0.1.0 (unreleased)
+## 0.0.1 (unreleased)
 
 - `Context.Env` supplies allowlisted task environment values per invocation. The plugin startup environment stays fixed.
 - Yaegi v2 loads vendored modules directly; the legacy `Symbols` registration map is removed from the SDK.
