@@ -90,6 +90,10 @@ to models introduced after the SDK was released; an unrecognized name must not d
 Omitting `api` retains the SDK's model-name detection. Copilot follows its discovered supported endpoints, and
 Codex always uses Responses.
 
+For `type: openrouter`, `url` applies to model discovery, embeddings and streaming chat. Omit it to use
+`https://openrouter.ai/api/v1`, or supply an absolute HTTP(S) base URL for an OpenRouter-compatible gateway, including
+its path prefix. Trailing slashes are accepted; put authentication in `token`, not URL credentials or query parameters.
+
 ## Token Resolution
 
 1. `token` field in provider YAML — supports `$VAR` / `${VAR}` expansion

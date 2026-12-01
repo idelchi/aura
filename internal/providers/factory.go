@@ -62,7 +62,10 @@ func New(provider config.Provider) (Provider, error) {
 
 	switch provider.Type {
 	case "openrouter":
-		p = openrouter.New(provider.URL, provider.Token, timeout)
+		p, err = openrouter.New(provider.URL, provider.Token, timeout)
+		if err != nil {
+			return nil, err
+		}
 	case "ollama":
 		var keepAlive time.Duration
 
