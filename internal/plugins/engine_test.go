@@ -108,25 +108,21 @@ func BeforeChat(value string) string {return value}
 func TestGotifyTaskThreshold(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		if r.URL.Query().Get("token") != "test-token" {
+		attempt := calls.Add(1)
+		if r.Header.Get("X-Gotify-Key") != "test-token" || r.URL.RawQuery != "" {
 			t.Error("startup credential lost")
 		}
-		_, _ = w.Write([]byte(`{}`))
+		if attempt == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":42}`))
 	}))
 	defer server.Close()
 	t.Setenv("GOTIFY_LOG_LEVEL", "INFO")
 	t.Setenv("GARFIELD_LABS_GOTIFY_URL", server.URL)
 	t.Setenv("GARFIELD_LABS_GOTIFY_TOKEN", "test-token")
-	dir := t.TempDir()
-	for destination, source := range map[string]string{".": "../../plugins/tools/gotify", "vendor/github.com/idelchi/aura/sdk": "../../sdk", "vendor/github.com/MakeNowJust/heredoc/v2": "../../vendor/github.com/MakeNowJust/heredoc/v2"} {
-		if err := os.CopyFS(filepath.Join(dir, destination), os.DirFS(source)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(dir, "vendor/modules.txt"), []byte("# github.com/MakeNowJust/heredoc/v2 v2.0.1\n## explicit; go 1.12\ngithub.com/MakeNowJust/heredoc/v2\n# github.com/idelchi/aura/sdk v0.0.1-beta\n## explicit; go 1.25\ngithub.com/idelchi/aura/sdk\ngithub.com/idelchi/aura/sdk/version\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	dir := bundledPlugin(t, "../../plugins/tools/gotify")
 	p, err := Load("gotify", config.Plugin{Source: filepath.Join(dir, "plugin.yaml"), Env: []string{"GARFIELD_LABS_GOTIFY_URL", "GARFIELD_LABS_GOTIFY_TOKEN", "GOTIFY_LOG_LEVEL"}}, false, "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -140,12 +136,75 @@ func TestGotifyTaskThreshold(t *testing.T) {
 	if calls.Load() != 0 {
 		t.Fatal("suppressed message reached HTTP")
 	}
-	if _, err := p.Tool().Execute(t.Context(), args); err != nil {
+	if result, err := p.Tool().Execute(t.Context(), args); err != nil || !strings.Contains(result, "message ID: 42") {
+		t.Fatalf("missing delivery receipt: %q %v", result, err)
+	}
+	if calls.Load() != 2 {
+		t.Fatal("task threshold leaked or retry did not recover")
+	}
+}
+
+func TestRequiredToolsPlugin(t *testing.T) {
+	dir := bundledPlugin(t, "../../plugins/injectors/required-tools")
+	p, err := Load("required-tools", config.Plugin{Source: filepath.Join(dir, "plugin.yaml")}, false, "", map[string]any{"tools": []any{"Review"}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if calls.Load() != 1 {
-		t.Fatal("task threshold leaked into next invocation")
+	defer p.Close()
+	after, err := bind[func(context.Context, sdk.AfterResponseContext) (sdk.Result, error)](p, "AfterResponse")
+	if err != nil {
+		t.Fatal(err)
 	}
+	before, err := bind[func(context.Context, sdk.BeforeChatContext) (sdk.Result, error)](p, "BeforeChat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done, err := bind[func(context.Context, sdk.BeforeToolContext) (sdk.BeforeToolResult, error)](p, "BeforeToolExecution")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := sdk.Context{MaxSteps: 6, Iteration: 1, PluginConfig: map[string]any{"tools": []any{"Review"}}}
+	result, err := after(t.Context(), sdk.AfterResponseContext{Context: ctx})
+	if err != nil || !strings.Contains(result.Message, "Review") {
+		t.Fatalf("missing call not requested: %+v %v", result, err)
+	}
+	blocked, err := done(t.Context(), sdk.BeforeToolContext{Context: ctx, ToolName: "Done"})
+	if err != nil || !blocked.Block {
+		t.Fatalf("Done bypassed requirement: %+v %v", blocked, err)
+	}
+	ctx.ToolHistory = []sdk.ToolCall{{Name: "Review", Result: "recorded"}}
+	ctx.Iteration = 7
+	result, err = before(t.Context(), sdk.BeforeChatContext{Context: ctx})
+	if err != nil || result.Stop != "" {
+		t.Fatalf("receipt did not allow wrap-up: %+v %v", result, err)
+	}
+	ctx.ToolHistory[0].Error = "delivery failed"
+	result, err = before(t.Context(), sdk.BeforeChatContext{Context: ctx})
+	if err != nil || result.Stop == "" {
+		t.Fatalf("failed call completed: %+v %v", result, err)
+	}
+}
+
+func bundledPlugin(t *testing.T, source string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(source)); err != nil {
+		t.Fatal(err)
+	}
+	sdkDir, err := filepath.Abs("../../sdk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Match installation-time dependency resolution instead of maintaining a fake vendor manifest.
+	for _, args := range [][]string{{"mod", "edit", "-replace=github.com/idelchi/aura/sdk=" + sdkDir}, {"mod", "tidy"}, {"mod", "vendor"}} {
+		cmd := exec.CommandContext(t.Context(), filepath.Join(runtime.GOROOT(), "bin", "go"), args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=local")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s: %v", args, output, err)
+		}
+	}
+	return dir
 }
 
 func TestBundledPluginMetadata(t *testing.T) {
@@ -156,25 +215,9 @@ func TestBundledPluginMetadata(t *testing.T) {
 	if len(modules) == 0 {
 		t.Fatal("no bundled plugins found")
 	}
-	sdkDir, err := filepath.Abs("../../sdk")
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, module := range modules {
 		t.Run(filepath.Base(filepath.Dir(module)), func(t *testing.T) {
-			dir := t.TempDir()
-			if err := os.CopyFS(dir, os.DirFS(filepath.Dir(module))); err != nil {
-				t.Fatal(err)
-			}
-			// Use Go's own module tooling so the fixtures match installation-time vendoring.
-			for _, args := range [][]string{{"mod", "edit", "-replace=github.com/idelchi/aura/sdk=" + sdkDir}, {"mod", "tidy"}, {"mod", "vendor"}} {
-				cmd := exec.CommandContext(t.Context(), filepath.Join(runtime.GOROOT(), "bin", "go"), args...)
-				cmd.Dir = dir
-				cmd.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=local")
-				if output, err := cmd.CombinedOutput(); err != nil {
-					t.Fatalf("%v: %s: %v", args, output, err)
-				}
-			}
+			dir := bundledPlugin(t, filepath.Dir(module))
 			caps, err := ProbeCapabilities(dir)
 			if err != nil {
 				t.Fatal(err)

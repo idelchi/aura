@@ -54,9 +54,10 @@ func Execute(ctx context.Context, sc sdk.Context, args map[string]any) (string, 
 		}
 	}
 
-	if err := Send(ctx, baseURL, token, level, title, message); err != nil {
+	id, err := Send(ctx, baseURL, token, level, title, message)
+	if err != nil {
 		return "", err
 	}
 
-	return fmt.Sprintf("Notification sent [%s]: %s", level, title), nil
+	return fmt.Sprintf("Notification sent [%s]: %s (message ID: %d)", level, title, id), nil
 }
