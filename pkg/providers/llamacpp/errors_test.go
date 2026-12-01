@@ -176,7 +176,7 @@ func TestCancellationIsKept(t *testing.T) {
 	}
 }
 
-// The OpenAI SDK retries 429 and 5xx itself (honouring Retry-After) before failing.
+// Chat errors retain their classification and hints for Aura's retry wrapper.
 func TestInferenceErrorsAreClassified(t *testing.T) {
 	for _, tc := range []struct {
 		name       string

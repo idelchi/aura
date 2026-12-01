@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/idelchi/aura/pkg/cache"
 	"github.com/idelchi/aura/pkg/llm/model"
@@ -37,12 +38,36 @@ const (
 // Retry configures exponential-backoff retry for transient Chat() failures.
 // Zero value (MaxAttempts: 0) means retry is disabled.
 type Retry struct {
-	// MaxAttempts is the number of retry attempts before giving up. 0 = disabled.
+	// MaxAttempts counts retries after the initial request. 0 = one request, no retries.
 	MaxAttempts int `yaml:"max_attempts"`
 	// BaseDelay is the initial delay between retries (Go duration). Default "1s".
 	BaseDelay string `yaml:"base_delay"`
 	// MaxDelay is the maximum delay between retries (Go duration). Default "30s".
 	MaxDelay string `yaml:"max_delay"`
+}
+
+// Delays resolves and validates the retry policy independently of provider type.
+func (r Retry) Delays() (base, maximum time.Duration, err error) {
+	if r.MaxAttempts < 0 {
+		return 0, 0, fmt.Errorf("retry.max_attempts must not be negative")
+	}
+	base, maximum = time.Second, 30*time.Second
+	if r.BaseDelay != "" {
+		base, err = time.ParseDuration(r.BaseDelay)
+		if err != nil {
+			return 0, 0, fmt.Errorf("retry.base_delay: %w", err)
+		}
+	}
+	if r.MaxDelay != "" {
+		maximum, err = time.ParseDuration(r.MaxDelay)
+		if err != nil {
+			return 0, 0, fmt.Errorf("retry.max_delay: %w", err)
+		}
+	}
+	if base <= 0 || maximum < base {
+		return 0, 0, fmt.Errorf("retry delays must satisfy 0 < base_delay <= max_delay")
+	}
+	return base, maximum, nil
 }
 
 // Provider represents the configuration for an AI model provider.
@@ -69,7 +94,7 @@ type Provider struct {
 	// without affecting long-running streaming responses.
 	Timeout string `yaml:"timeout"`
 	// Retry configures exponential-backoff retry for transient Chat() failures.
-	// Disabled by default (MaxAttempts: 0). Only meaningful for cloud providers.
+	// Disabled by default (MaxAttempts: 0). Applies to every provider type.
 	Retry Retry `yaml:"retry"`
 	// Capabilities declares what this provider supports (chat, embed, rerank, transcribe, synthesize).
 	// Empty means all capabilities. Chat implies model listing.
@@ -85,6 +110,9 @@ type Provider struct {
 
 // ApplyDefaults sets sane defaults for zero-valued fields.
 func (p *Provider) ApplyDefaults() error {
+	if _, _, err := p.Retry.Delays(); err != nil {
+		return err
+	}
 	if p.API != "" && p.Type != "openai" {
 		return fmt.Errorf("api is only supported for provider type openai, got %q", p.Type)
 	}

@@ -65,12 +65,24 @@ provider_name:
   # capabilities: []
 
   # Retry for transient Chat() failures. Disabled by default (max_attempts: 0).
-  # Only applies to ollama/llamacpp/llamaswap — other providers have built-in retry.
+  # Applies to every provider type; max_attempts counts retries after the first request.
   retry:
     max_attempts: 0
     base_delay: 1s
     max_delay: 30s
 ```
+
+Retries belong to each individual Chat call, including calls made by feature agents. They use exponential backoff with
+jitter for network failures, rate limits and temporary server errors. `max_attempts: 3` allows up to four requests;
+`0` disables retries. Each concurrent call has its own budget. `base_delay` and `max_delay` must be positive, with
+`max_delay >= base_delay`; the maximum caps jitter too. A rate limit's `Retry-After` (seconds, HTTP date or
+`retry-after-ms`) is a minimum wait and may exceed `max_delay`. Aura does not sleep after the final failed attempt.
+
+Once a streaming callback receives output, Aura returns any subsequent error without replaying that response. A caller
+that supplies no callback has exposed no partial output and can retry. Cancellation and the caller's deadline interrupt
+both requests and backoff waits. Authentication, invalid requests, exhausted credit and context-window errors are not
+retried. This policy does not rerun tools or whole tasks, and does not govern model discovery, embeddings or other
+non-chat operations. Task `foreach.retries` is separate: it repeats an entire item and can repeat its tool actions.
 
 For `type: openai`, set `api: responses` when using the OpenAI API or a gateway that implements Responses.
 Set `api: chat_completions` for a server that only implements Chat Completions. This explicit choice also applies

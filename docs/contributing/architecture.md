@@ -112,7 +112,11 @@ Optional capabilities use opt-in interfaces (same pattern as tools): `Embedder`,
 
 Eight user-facing implementations under `pkg/providers/`: `ollama`, `llamacpp`, `openrouter`, `openai`, `anthropic`, `google`, `copilot`, `codex`. A `noop` provider is also available for testing and `--dry=noop` mode.
 
-**Factory** (`internal/providers/factory.go`) — creates provider instances from config. Fantasy-based providers (Anthropic, OpenAI, Google, OpenRouter, Copilot, Codex) have built-in retry via `charm.land/fantasy`. Native providers (Ollama, LlamaCPP) use per-provider `retry:` config wrapped with `RetryProvider` for exponential backoff.
+**Factory** (`internal/providers/factory.go`) — creates providers and applies the configured `RetryProvider` to every
+provider type. Aura calls Fantasy's `LanguageModel` directly, so Fantasy's agent-level retries do not run. SDK Chat
+retries are disabled; the wrapper owns the request budget and creates independent backoff state per call. It retries
+classified transient failures only before output reaches a streaming callback, respecting cancellation and rate-limit
+retry hints. Tools execute after Chat succeeds, outside this retry boundary. Non-chat operations retain their SDK policy.
 
 **Fantasy adapter** (`pkg/providers/adapter/`) — bridges Aura's LLM types with Fantasy's unified provider abstraction. Six providers delegate Chat() through Fantasy — the adapter handles message conversion (`ToCall`), streaming (`StreamToMessage`), and error mapping (`MapError`). Non-chat methods (Embed, Rerank, Transcribe, Synthesize) stay native SDK.
 

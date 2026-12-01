@@ -6,8 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cenkalti/backoff/v4"
-
 	"github.com/idelchi/aura/pkg/llm/message"
 	"github.com/idelchi/aura/pkg/llm/model"
 	"github.com/idelchi/aura/pkg/llm/request"
@@ -35,7 +33,7 @@ func (f *failing) Estimate(context.Context, request.Request, string) (int, error
 func TestRetryWaitHonoursCancellation(t *testing.T) {
 	limited := providers.ClassifyHTTPError(429, "llamaswap", "slow down", time.Minute)
 	inner := &failing{err: limited}
-	retry := &providers.RetryProvider{Provider: inner, Bo: backoff.WithMaxRetries(backoff.NewConstantBackOff(time.Millisecond), 3)}
+	retry := &providers.RetryProvider{Provider: inner, MaxRetries: 3, BaseDelay: time.Millisecond, MaxDelay: time.Millisecond}
 
 	ctx, cancel := context.WithCancel(t.Context())
 	time.AfterFunc(100*time.Millisecond, cancel)
@@ -55,7 +53,7 @@ func TestRetryWaitHonoursCancellation(t *testing.T) {
 func TestRetryRetriesTypedServerErrors(t *testing.T) {
 	stopped := providers.ClassifyHTTPError(503, "llamaswap", "the engine is not running", 0)
 	inner := &failing{err: stopped}
-	retry := &providers.RetryProvider{Provider: inner, Bo: backoff.WithMaxRetries(backoff.NewConstantBackOff(time.Millisecond), 2)}
+	retry := &providers.RetryProvider{Provider: inner, MaxRetries: 2, BaseDelay: time.Millisecond, MaxDelay: time.Millisecond}
 
 	_, _, err := retry.Chat(t.Context(), request.Request{}, nil)
 	if !errors.Is(err, providers.ErrServerError) || inner.attempts != 3 {

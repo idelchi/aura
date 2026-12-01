@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -309,13 +308,18 @@ func MapError(err error) error {
 	if err == nil {
 		return nil
 	}
+	if _, classified := errors.AsType[*providers.StatusError](err); classified || errors.Is(err, providers.ErrNetwork) {
+		return err
+	}
+
+	// Fantasy may wrap transport errors in ProviderError with no HTTP status.
+	// Inspect the whole cause chain before classifying response status codes.
+	if providers.IsNetworkError(err) || fantasy.IsTransportError(err) {
+		return providers.WrapNetworkError(err)
+	}
 
 	pe, ok := errors.AsType[*fantasy.ProviderError](err)
 	if !ok {
-		if providers.IsNetworkError(err) {
-			return providers.WrapNetworkError(err)
-		}
-
 		return err
 	}
 
@@ -323,7 +327,7 @@ func MapError(err error) error {
 		return providers.ErrContextExhausted
 	}
 
-	status := &providers.StatusError{Status: pe.StatusCode, Message: pe.Message}
+	status := &providers.StatusError{Status: pe.StatusCode, Message: pe.Message, Err: err}
 
 	switch {
 	case pe.StatusCode == http.StatusTooManyRequests:
@@ -343,6 +347,9 @@ func MapError(err error) error {
 		if strings.Contains(pe.Message, "content") && strings.Contains(pe.Message, "filter") {
 			return fmt.Errorf("%w: %w", providers.ErrContentFilter, status)
 		}
+		if pe.IsRetryable() {
+			return fmt.Errorf("%w: %w", providers.ErrServerError, status)
+		}
 
 		return fmt.Errorf("provider: %w", err)
 	}
@@ -350,23 +357,9 @@ func MapError(err error) error {
 
 // parseRetryAfter extracts retry-after duration from a Fantasy ProviderError's headers.
 func parseRetryAfter(pe *fantasy.ProviderError) time.Duration {
-	if pe.ResponseHeaders == nil {
-		return 0
+	headers := make(http.Header, len(pe.ResponseHeaders))
+	for name, value := range pe.ResponseHeaders {
+		headers.Set(name, value)
 	}
-
-	// Standard Retry-After header (seconds)
-	if ra, ok := pe.ResponseHeaders["retry-after"]; ok {
-		if secs, err := strconv.Atoi(ra); err == nil {
-			return time.Duration(secs) * time.Second
-		}
-	}
-
-	// OpenAI uses retry-after-ms (milliseconds)
-	if ms, ok := pe.ResponseHeaders["retry-after-ms"]; ok {
-		if millis, err := strconv.Atoi(ms); err == nil {
-			return time.Duration(millis) * time.Millisecond
-		}
-	}
-
-	return 0
+	return providers.ParseRetryAfter(&http.Response{Header: headers})
 }

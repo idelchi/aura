@@ -23,7 +23,8 @@ openrouter:
   # If empty, falls back to AURA_PROVIDERS_OPENROUTER_TOKEN environment variable.
   token: ${OPENROUTER_API_KEY}
   timeout: 3m
-  # Retry configuration for transient failures (rate limits, server errors).
+  # Retry transient Chat failures (network, rate limits, server errors); available on all provider types.
+  # max_attempts counts retries after the first request: 3 permits four requests total.
   retry:
     max_attempts: 3
     base_delay: 2s

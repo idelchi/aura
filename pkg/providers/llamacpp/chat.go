@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v3/option"
 	"github.com/openai/openai-go/v3/packages/param"
 	"github.com/openai/openai-go/v3/shared"
 
@@ -39,7 +40,8 @@ func (c *Client) Chat(
 ) (message.Message, usage.Usage, error) {
 	params := toChatParams(req)
 
-	s := c.Client.Client.Chat.Completions.NewStreaming(ctx, params)
+	// The factory's RetryProvider owns Chat retry timing and limits.
+	s := c.Client.Client.Chat.Completions.NewStreaming(ctx, params, option.WithMaxRetries(0))
 	defer s.Close()
 
 	acc := openai.ChatCompletionAccumulator{}

@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/cenkalti/backoff/v4"
-
 	"github.com/idelchi/aura/internal/config"
 	"github.com/idelchi/aura/internal/debug"
 	"github.com/idelchi/aura/pkg/auth"
@@ -46,6 +44,10 @@ func As[T any](p Provider) (T, bool) {
 
 // New creates a provider instance by name with the given URL and token.
 func New(provider config.Provider) (Provider, error) {
+	baseDelay, maxDelay, err := provider.Retry.Delays()
+	if err != nil {
+		return nil, err
+	}
 	timeout, err := time.ParseDuration(provider.Timeout)
 	if err != nil {
 		return nil, fmt.Errorf("parsing timeout %q: %w", provider.Timeout, err)
@@ -130,13 +132,14 @@ func New(provider config.Provider) (Provider, error) {
 		return nil, fmt.Errorf("unknown provider: %q", provider.Type)
 	}
 
-	// Fantasy-based providers have built-in retry. Only wrap native providers.
-	nativeProvider := provider.Type == "ollama" || provider.Type == "llamacpp" || provider.Type == "llamaswap"
-
-	if provider.Retry.MaxAttempts > 0 && nativeProvider {
-		p, err = wrapRetry(p, provider.Retry)
-		if err != nil {
-			return nil, fmt.Errorf("configuring retry: %w", err)
+	// Aura calls Fantasy LanguageModel directly, bypassing Fantasy's agent retry
+	// loop. Own Chat retries here for both native and Fantasy-backed providers.
+	if provider.Retry.MaxAttempts > 0 {
+		p = &providers.RetryProvider{
+			Provider:   p,
+			MaxRetries: uint64(provider.Retry.MaxAttempts),
+			BaseDelay:  baseDelay,
+			MaxDelay:   maxDelay,
 		}
 	}
 
@@ -144,35 +147,4 @@ func New(provider config.Provider) (Provider, error) {
 		p = newCachedProvider(p, provider)
 	}
 	return p, nil
-}
-
-func wrapRetry(p Provider, cfg config.Retry) (Provider, error) {
-	if cfg.BaseDelay == "" {
-		cfg.BaseDelay = "1s"
-	}
-
-	if cfg.MaxDelay == "" {
-		cfg.MaxDelay = "30s"
-	}
-
-	baseDelay, err := time.ParseDuration(cfg.BaseDelay)
-	if err != nil {
-		return nil, fmt.Errorf("parsing base_delay %q: %w", cfg.BaseDelay, err)
-	}
-
-	maxDelay, err := time.ParseDuration(cfg.MaxDelay)
-	if err != nil {
-		return nil, fmt.Errorf("parsing max_delay %q: %w", cfg.MaxDelay, err)
-	}
-
-	bo := backoff.NewExponentialBackOff()
-
-	bo.InitialInterval = baseDelay
-	bo.MaxInterval = maxDelay
-	bo.MaxElapsedTime = 0 // controlled by MaxAttempts, not elapsed time
-
-	return &providers.RetryProvider{
-		Provider: p,
-		Bo:       backoff.WithMaxRetries(bo, uint64(cfg.MaxAttempts)),
-	}, nil
 }

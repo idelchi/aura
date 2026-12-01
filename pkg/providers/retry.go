@@ -20,13 +20,14 @@ import (
 //
 // Retry is stream-safe: once the stream callback has been invoked (partial content
 // emitted to the terminal), the error is marked permanent and no retry is attempted.
-//
-// Fields are exported because the factory creating RetryProvider lives in
-// internal/providers/ (different package).
 type RetryProvider struct {
 	Provider // embedded for pass-through of Models, Model, Estimate, etc.
 
-	Bo backoff.BackOff
+	// MaxRetries counts retries after the initial request. Timing is request-local,
+	// so one provider can serve concurrent chats without sharing a retry budget.
+	MaxRetries uint64
+	BaseDelay  time.Duration
+	MaxDelay   time.Duration
 }
 
 // Chat calls the underlying provider's Chat with retry logic for transient errors.
@@ -36,14 +37,22 @@ func (r *RetryProvider) Chat(
 	fn stream.Func,
 ) (message.Message, usage.Usage, error) {
 	var (
-		msg message.Message
-		u   usage.Usage
+		msg     message.Message
+		u       usage.Usage
+		lastErr error
 	)
 
-	called := false
+	bo := backoff.NewExponentialBackOff()
+	bo.InitialInterval = r.BaseDelay
+	bo.MaxInterval = r.MaxDelay
+	bo.MaxElapsedTime = 0 // the retry count and caller's context bound the request
+	delay := &retryDelay{BackOff: bo, maximum: r.MaxDelay}
 
 	op := func() error {
-		var err error
+		if ctx.Err() != nil {
+			return backoff.Permanent(cancelled(ctx, lastErr))
+		}
+		called := false
 
 		// Only wrap when fn is non-nil — subagents pass stream.Func(nil).
 		// Wrapping nil would panic when the inner provider calls the callback.
@@ -57,47 +66,44 @@ func (r *RetryProvider) Chat(
 			}
 		}
 
-		msg, u, err = r.Provider.Chat(ctx, req, wrappedFn)
-		if err == nil {
+		msg, u, lastErr = r.Provider.Chat(ctx, req, wrappedFn)
+		if lastErr == nil {
 			return nil
 		}
 
 		// Once streaming started, can't retry — partial output already emitted to terminal.
 		if called {
-			return backoff.Permanent(err)
+			return backoff.Permanent(lastErr)
 		}
 
 		// A cancelled request is never retried, even when its failure looks transient,
 		// and it reports the cancellation as well as the failure that preceded it.
 		if ctx.Err() != nil {
-			return backoff.Permanent(cancelled(ctx, err))
+			return backoff.Permanent(cancelled(ctx, lastErr))
 		}
 
-		if !isRetryable(err) {
-			return backoff.Permanent(err)
+		if !isRetryable(lastErr) {
+			return backoff.Permanent(lastErr)
 		}
 
-		// Honor server-supplied Retry-After as minimum delay.
-		// Total wait = RetryAfter + backoff delay (conservative — more polite to the API).
-		if rle, ok := errors.AsType[*RateLimitError](err); ok && rle.RetryAfter > 0 {
-			timer := time.NewTimer(rle.RetryAfter)
-			defer timer.Stop()
-
-			select {
-			case <-ctx.Done():
-				return backoff.Permanent(cancelled(ctx, err))
-			case <-timer.C:
-			}
+		// Retry-After is a minimum, not an additional sleep. The retry library
+		// checks the remaining budget before asking for a delay or starting a timer.
+		delay.minimum = 0
+		if rle, ok := errors.AsType[*RateLimitError](lastErr); ok {
+			delay.minimum = rle.RetryAfter
 		}
 
-		return err
+		return lastErr
 	}
 
 	notify := func(err error, d time.Duration) {
 		debug.Log("[retry] retrying in %s: %v", d, err)
 	}
 
-	err := backoff.RetryNotify(op, backoff.WithContext(r.Bo, ctx), notify)
+	err := backoff.RetryNotify(op, backoff.WithContext(backoff.WithMaxRetries(delay, r.MaxRetries), ctx), notify)
+	if err != nil && ctx.Err() != nil {
+		err = cancelled(ctx, lastErr)
+	}
 
 	return msg, u, err
 }
@@ -108,11 +114,30 @@ func (r *RetryProvider) Unwrap() Provider { return r.Provider }
 
 // cancelled reports err as the failure of a request whose context ended.
 func cancelled(ctx context.Context, err error) error {
+	if err == nil {
+		return ctx.Err()
+	}
 	if errors.Is(err, ctx.Err()) {
 		return err
 	}
 
 	return fmt.Errorf("%w: %w", ctx.Err(), err)
+}
+
+// retryDelay caps jittered backoff while allowing a server's retry hint to exceed
+// the local cap. Sleeping and cancellation remain owned by the backoff library.
+type retryDelay struct {
+	backoff.BackOff
+	minimum time.Duration
+	maximum time.Duration
+}
+
+func (d *retryDelay) NextBackOff() time.Duration {
+	next := d.BackOff.NextBackOff()
+	if next == backoff.Stop {
+		return next
+	}
+	return max(d.minimum, min(next, d.maximum))
 }
 
 // isRetryable reports whether the error is a transient failure worth retrying.

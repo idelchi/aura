@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -79,7 +80,7 @@ func (e *StatusError) Classified(retryAfter time.Duration) error {
 		return fmt.Errorf("%w: %w", ErrAuth, e)
 	case e.Status == 404:
 		return fmt.Errorf("%w: %w", ErrModelUnavailable, e)
-	case e.Status >= 500:
+	case e.Status == http.StatusRequestTimeout, e.Status == http.StatusConflict, e.Status >= 500:
 		return fmt.Errorf("%w: %w", ErrServerError, e)
 	}
 
@@ -101,6 +102,7 @@ func IsNetworkError(err error) bool {
 	return errors.As(err, &netErr) ||
 		errors.As(err, &urlErr) ||
 		errors.As(err, &dnsErr) ||
+		errors.Is(err, io.ErrUnexpectedEOF) ||
 		errors.Is(err, context.DeadlineExceeded)
 }
 
@@ -116,13 +118,18 @@ func ParseRetryAfter(resp *http.Response) time.Duration {
 		return 0
 	}
 
+	// OpenAI-compatible APIs can supply a more precise millisecond hint.
+	if ms, err := strconv.ParseInt(resp.Header.Get("Retry-After-Ms"), 10, 64); err == nil && ms > 0 && ms <= int64((1<<63-1)/time.Millisecond) {
+		return time.Duration(ms) * time.Millisecond
+	}
+
 	val := resp.Header.Get("Retry-After")
 	if val == "" {
 		return 0
 	}
 
 	// Try as seconds first (most common for API rate limits).
-	if secs, err := strconv.Atoi(val); err == nil && secs > 0 {
+	if secs, err := strconv.ParseInt(val, 10, 64); err == nil && secs > 0 && secs <= int64((1<<63-1)/time.Second) {
 		return time.Duration(secs) * time.Second
 	}
 

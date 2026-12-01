@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
 	"github.com/openai/openai-go/v3/packages/ssestream"
 
 	"github.com/idelchi/aura/pkg/llm/message"
@@ -60,7 +59,6 @@ func TestChatClassifiesGeneratedFormatErrors(t *testing.T) {
 			}))
 			defer server.Close()
 			client := New(server.URL, "", time.Second)
-			client.Client.Client.Options = append(client.Client.Client.Options, option.WithMaxRetries(0))
 			_, _, err := client.Chat(t.Context(), request.Request{
 				Model:    model.Model{Name: "arbitrary-model"},
 				Messages: message.Messages{{Role: roles.User, Content: "Make a plan."}},
