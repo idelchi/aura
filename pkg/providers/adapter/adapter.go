@@ -147,9 +147,25 @@ func ToTools(schemas tool.Schemas, preserveOrder bool) []fantasy.Tool {
 	return tools
 }
 
+// FromUsage normalizes Fantasy's provider-specific input accounting. OpenAI and
+// OpenRouter subtract cache reads; Anthropic reports reads and writes separately.
+// Google's prompt count already includes cached tokens.
+func FromUsage(used fantasy.Usage, providerName string) usage.Usage {
+	input := used.InputTokens
+	switch providerName {
+	case "anthropic", "openai", "openrouter":
+		input += used.CacheReadTokens + used.CacheCreationTokens
+	}
+	return usage.Usage{
+		Input:  int(input),
+		Output: int(used.OutputTokens),
+		Cache:  usage.Cache{Read: int(used.CacheReadTokens), Write: int(used.CacheCreationTokens)},
+	}
+}
+
 // StreamToMessage consumes a Fantasy stream, calls fn for incremental deltas,
 // and returns the accumulated Aura message + usage.
-// providerHint identifies the provider for ThinkingSignature extraction (e.g., "anthropic", "google").
+// providerHint identifies the provider for thinking signatures and token accounting.
 func StreamToMessage(
 	streamIter func(func(fantasy.StreamPart) bool),
 	fn stream.Func,
@@ -222,10 +238,7 @@ func StreamToMessage(
 			toolInput.Reset()
 
 		case fantasy.StreamPartTypeFinish:
-			u = usage.Usage{
-				Input:  int(part.Usage.InputTokens),
-				Output: int(part.Usage.OutputTokens),
-			}
+			u = FromUsage(part.Usage, providerHint)
 			finish = ToFinish(part.FinishReason)
 
 		case fantasy.StreamPartTypeError:

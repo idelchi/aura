@@ -1,7 +1,6 @@
 compaction:
   timeout: 0s # total compaction/recovery budget; 0 adds no deadline beyond the caller
   threshold: 80
-  trim_threshold: 50
   keep_last_messages: 10
   chunks: 5
   agent: ''

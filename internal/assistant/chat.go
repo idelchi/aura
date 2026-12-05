@@ -130,7 +130,7 @@ func (a *Assistant) chat(ctx context.Context) (message.Message, error) {
 	a.tokens.overhead = max(a.tokens.overhead, usageData.Input-estimatedInput)
 
 	debug.Log(
-		"[chat] response content=%q thinking_len=%d tool_calls=%d usage_in=%d usage_out=%d",
+		"[chat] response content=%q thinking_len=%d tool_calls=%d usage_in=%d usage_out=%d cache_read=%d cache_write=%d",
 		truncate.Truncate(
 			response.Content,
 			200,
@@ -139,6 +139,8 @@ func (a *Assistant) chat(ctx context.Context) (message.Message, error) {
 		len(response.Calls),
 		usageData.Input,
 		usageData.Output,
+		usageData.Cache.Read,
+		usageData.Cache.Write,
 	)
 
 	// Backfill tool result tokens from API-reported delta before updating tracking state.
@@ -186,7 +188,7 @@ func (a *Assistant) chat(ctx context.Context) (message.Message, error) {
 		a.tokens.lastInput = previousInputTokens + usageData.Output
 	}
 
-	a.session.stats.RecordTokens(usageData.Input, usageData.Output)
+	a.session.stats.RecordTokens(usageData)
 
 	return response, nil
 }

@@ -25,8 +25,8 @@ func TestBuildProviderOptionsThinking(t *testing.T) {
 			wantEffort: new(fanthropic.EffortHigh),
 			wantOpts:   true,
 		},
-		{name: "off omits options", think: thinking.NewValue(false), wantOpts: false},
-		{name: "none omits options", think: thinking.NewValue("none"), wantOpts: false},
+		{name: "off keeps cache options", think: thinking.NewValue(false), wantOpts: false},
+		{name: "none keeps cache options", think: thinking.NewValue("none"), wantOpts: false},
 		{
 			name:       "xhigh maps through",
 			think:      thinking.NewValue("xhigh"),
@@ -59,17 +59,16 @@ func TestBuildProviderOptionsThinking(t *testing.T) {
 				t.Fatalf("buildProviderOptions() unexpected error: %v", err)
 			}
 
-			if !tt.wantOpts {
-				if len(opts) != 0 {
-					t.Fatalf("buildProviderOptions() = %#v, want empty", opts)
-				}
-
-				return
-			}
-
 			got, ok := opts[fanthropic.Name].(*fanthropic.ProviderOptions)
 			if !ok {
 				t.Fatalf("provider options type = %T, want *anthropic.ProviderOptions", opts[fanthropic.Name])
+			}
+
+			if !tt.wantOpts {
+				if got.Effort != nil || got.Thinking != nil || got.ExtraBody["cache_control"] == nil {
+					t.Fatalf("off must retain caching without thinking: %#v", got)
+				}
+				return
 			}
 
 			if got.Effort == nil || *got.Effort != *tt.wantEffort {

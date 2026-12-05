@@ -109,7 +109,7 @@ func (a *Assistant) RunSubagent(ctx context.Context, agentName, prompt string) (
 	}
 
 	// Propagate subagent token usage and tool calls to session stats.
-	a.session.stats.RecordTokens(result.Usage.Input, result.Usage.Output)
+	a.session.stats.RecordTokens(result.Usage)
 	a.session.stats.MergeToolCalls(result.Tools)
 
 	debug.Log("[subagent] done agent=%q calls=%d tokens=%d", agentName, result.ToolCalls, result.Usage.Total())

@@ -103,44 +103,6 @@ func (a *Assistant) ShouldCompact() bool {
 	return result
 }
 
-// ShouldTrim checks if context usage exceeds the synthetic trim threshold.
-// When TrimMaxTokens is set, uses absolute token comparison (no context length needed).
-// Otherwise falls back to percentage of context window.
-func (a *Assistant) ShouldTrim() bool {
-	cfg := a.cfg.Features.Compaction
-	tokens := a.Tokens()
-
-	// Absolute threshold takes priority — no context length needed.
-	if cfg.TrimMaxTokens > 0 {
-		result := tokens >= cfg.TrimMaxTokens
-
-		debug.Log("[compact] ShouldTrim: tokens=%d trimMaxTokens=%d result=%v",
-			tokens, cfg.TrimMaxTokens, result)
-
-		return result
-	}
-
-	// Percentage threshold — requires context length.
-	contextLen := a.ContextLength()
-	if contextLen == 0 {
-		return false
-	}
-
-	pct := contextLen.PercentUsed(tokens)
-	threshold := cfg.TrimThreshold
-	result := pct >= threshold
-
-	debug.Log("[compact] ShouldTrim: tokens=%d contextLen=%d pct=%.0f threshold=%.0f result=%v",
-		tokens, int(contextLen), pct, threshold, result)
-
-	return result
-}
-
-// TrimSynthetics removes duplicate synthetic messages from history.
-func (a *Assistant) TrimSynthetics() {
-	a.builder.TrimDuplicateSynthetics()
-}
-
 // finalizeTurn finalizes a turn without summarizing disposable history.
 // Admission and automatic compaction run before the next model request, if any.
 func (a *Assistant) finalizeTurn() {
@@ -716,6 +678,8 @@ func (a *Assistant) requestSummary(
 		// Reject overflow instead of letting the provider silently discard source.
 		Truncate: false,
 		Shift:    false,
+		// A one-off summary does not benefit from creating a prompt cache.
+		Cache: new(false),
 		// No tools — compaction must not make tool calls
 	}
 

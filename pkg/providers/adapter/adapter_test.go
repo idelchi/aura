@@ -6,8 +6,34 @@ import (
 	"charm.land/fantasy"
 
 	"github.com/idelchi/aura/pkg/llm/message"
+	"github.com/idelchi/aura/pkg/llm/usage"
 	"github.com/idelchi/aura/pkg/providers/adapter"
 )
+
+func TestStreamPreservesFullContextAndCacheUsage(t *testing.T) {
+	for _, tc := range []struct {
+		provider                 string
+		input, read, write, want int64
+	}{
+		{"anthropic", 100, 700, 200, 1000},
+		{"openai", 100, 900, 0, 1000},
+		{"openrouter", 100, 900, 0, 1000},
+		{"google", 1000, 900, 0, 1000},
+		{"", 1000, 0, 0, 1000},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			_, got, err := adapter.StreamToMessage(func(yield func(fantasy.StreamPart) bool) {
+				yield(fantasy.StreamPart{Type: fantasy.StreamPartTypeFinish, Usage: fantasy.Usage{
+					InputTokens: tc.input, OutputTokens: 50, CacheReadTokens: tc.read, CacheCreationTokens: tc.write,
+				}})
+			}, nil, tc.provider)
+			want := usage.Usage{Input: int(tc.want), Output: 50, Cache: usage.Cache{Read: int(tc.read), Write: int(tc.write)}}
+			if err != nil || got != want || got.Total() != 1050 {
+				t.Fatalf("usage = %+v, err = %v; want %+v and total 1050", got, err, want)
+			}
+		})
+	}
+}
 
 // TestStreamReportsFinishReason carries the finish part's reason onto the message for
 // every provider built on the Fantasy stream (OpenAI, Anthropic, Google, OpenRouter, Codex).

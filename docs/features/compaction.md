@@ -11,10 +11,14 @@ Compaction is enabled by default. When the conversation fills the context window
 
 ## How It Works
 
-1. **Synthetic trim** — At 50% context fill (configurable), duplicate synthetic messages are removed to delay compaction.
-2. **Auto-compaction** — At 80% context fill (configurable), compaction triggers automatically.
-3. **Summarize** — Older messages are preprocessed (thinking blocks removed, tool results bounded with explicit markers) and sent to the compaction agent, which summarizes only what that transcript establishes.
-4. **Rebuild** — History is reconstructed: system prompt + compaction summary + most recent messages.
+1. **Auto-compaction** — At 80% context fill (configurable), compaction triggers automatically.
+2. **Summarize** — A copy of older messages is preprocessed: synthetic reminders and thinking blocks are removed,
+   and tool results are bounded with explicit markers. The compaction agent summarizes that transcript.
+3. **Rebuild** — After successful summarization, history becomes the system prompt, summary and recent messages.
+
+Ordinary turns retain earlier reminders so they do not invalidate the prompt prefix. Compaction omits synthetic reminders
+from its transcript and rebuilt history; failed summarization leaves the original history intact. One-off summary requests
+disable explicit provider cache creation. Normal conversation caching resumes after compaction.
 
 ## What Gets Preserved
 
@@ -44,8 +48,6 @@ Use `/compact` to trigger compaction manually at any time.
 | `threshold`              | 80         | Context fill % that triggers auto-compaction                     |
 | `timeout`                | 0s         | Total compaction/recovery deadline; 0 uses only the caller deadline |
 | `max_tokens`             | 0          | Absolute token count trigger (overrides `threshold` when set)    |
-| `trim_threshold`         | 50         | Fill % for synthetic message trimming                            |
-| `trim_max_tokens`        | 0          | Absolute token count trigger for trimming                        |
 | `keep_last_messages`     | 10         | Messages preserved during compaction                             |
 | `chunks`                 | 1          | Chunks for sequential compaction (1 = single-pass)               |
 | `agent`                  | Compaction | Agent for generating summaries                                   |
@@ -56,7 +58,8 @@ Use `/compact` to trigger compaction manually at any time.
 | `prune.protect_percent`  | 30         | % of context window to protect from pruning                      |
 | `prune.arg_threshold`    | 200        | Min estimated tokens for tool call args to be prunable           |
 
-`max_tokens` takes priority over `threshold` when set; same for `trim_max_tokens` vs `trim_threshold`. The agent's `context:` field sets the effective context window size and takes priority over provider-reported values.
+`max_tokens` takes priority over `threshold` when set. The agent's `context:` field sets the effective context window
+size and takes priority over provider-reported values.
 
 Automatic compaction runs before a model request needs the space, not after a completed answer. A following `/new`
 or process exit therefore does not pay for a discarded summary. Explicit `/compact` and bounded overflow recovery

@@ -528,37 +528,6 @@ func TestInjectMessage_AndEjectSyntheticMessages(t *testing.T) {
 	}
 }
 
-func TestTrimDuplicateSynthetics(t *testing.T) {
-	t.Parallel()
-
-	b := newBuilder(t, "sys")
-	b.InjectMessage(context.Background(), roles.User, "loop detected")
-	b.InjectMessage(context.Background(), roles.User, "loop detected") // duplicate
-
-	// system + 2 synthetics = 3
-	if b.Len() != 3 {
-		t.Errorf("Len() before trim = %d, want 3", b.Len())
-	}
-
-	b.TrimDuplicateSynthetics()
-
-	// After trim: system + 1 synthetic = 2
-	if b.Len() != 2 {
-		t.Errorf("Len() after trim = %d, want 2", b.Len())
-	}
-
-	h := b.History()
-	last := h[len(h)-1]
-
-	if !last.IsSynthetic() {
-		t.Errorf("remaining message IsSynthetic() = false, want true")
-	}
-
-	if last.Content != "loop detected" {
-		t.Errorf("remaining message Content = %q, want %q", last.Content, "loop detected")
-	}
-}
-
 func TestHistory_ReturnedSliceIsSnapshot(t *testing.T) {
 	t.Parallel()
 

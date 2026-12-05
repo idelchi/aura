@@ -64,8 +64,6 @@ compaction:
   timeout: 0s # optional overall compaction limit; 0 uses only the caller's deadline
   threshold: 80 # context fill % that triggers compaction (1-100)
   # max_tokens: 32000    # absolute token trigger (overrides threshold)
-  trim_threshold: 50 # fill % at which synthetic messages are trimmed first (must be < threshold)
-  # trim_max_tokens: 16000
   keep_last_messages: 10
   chunks: 1 # 1 = single-pass; N splits history into N sequential chunks
   agent: Compaction

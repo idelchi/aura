@@ -1,14 +1,26 @@
 // Package usage defines token usage tracking.
 package usage
 
-import "github.com/MakeNowJust/heredoc/v2"
+import (
+	"fmt"
+
+	"github.com/MakeNowJust/heredoc/v2"
+)
+
+// Cache describes the cached portion of input tokens, not additional tokens.
+type Cache struct {
+	Read  int `json:"read"`
+	Write int `json:"write"`
+}
 
 // Usage represents token counts for a completion.
 type Usage struct {
-	// Input is the number of prompt tokens.
+	// Input is the full prompt size, including cached reads and writes.
 	Input int `json:"input"`
 	// Output is the number of completion tokens.
 	Output int `json:"output"`
+	// Cache breaks down provider-reported input cache usage. Zero can also mean unreported.
+	Cache Cache `json:"cache,omitzero"`
 }
 
 // Total returns the sum of input and output tokens.
@@ -20,11 +32,13 @@ func (u Usage) Total() int {
 func (u *Usage) Add(other Usage) {
 	u.Input += other.Input
 	u.Output += other.Output
+	u.Cache.Read += other.Cache.Read
+	u.Cache.Write += other.Cache.Write
 }
 
 // String returns a formatted token usage summary.
 func (u Usage) String() string {
-	return heredoc.Docf(`
+	text := heredoc.Docf(`
 		Input tokens: %d
 		Output tokens: %d
 		Total tokens: %d`,
@@ -32,6 +46,10 @@ func (u Usage) String() string {
 		u.Output,
 		u.Total(),
 	)
+	if u.Cache != (Cache{}) {
+		text += fmt.Sprintf("\nCached input (read): %d\nCached input (write): %d", u.Cache.Read, u.Cache.Write)
+	}
+	return text
 }
 
 // PercentOf calculates token usage as a percentage of the given limit.

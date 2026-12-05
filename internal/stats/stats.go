@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/dustin/go-humanize"
+
+	"github.com/idelchi/aura/pkg/llm/usage"
 )
 
 // ToolsSnapshot holds cumulative tool invocation metrics.
@@ -21,8 +23,9 @@ type ToolsSnapshot struct {
 
 // TokensSnapshot holds cumulative token counts.
 type TokensSnapshot struct {
-	In  int `json:"in"`
-	Out int `json:"out"`
+	In    int         `json:"in"`
+	Out   int         `json:"out"`
+	Cache usage.Cache `json:"cache,omitzero"`
 }
 
 // Stats holds cumulative session metrics.
@@ -128,12 +131,14 @@ func (s *Stats) RecordCompactionTime(elapsed time.Duration) {
 }
 
 // RecordTokens adds token counts from a single chat round.
-func (s *Stats) RecordTokens(input, output int) {
+func (s *Stats) RecordTokens(used usage.Usage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.Tokens.In += input
-	s.Tokens.Out += output
+	s.Tokens.In += used.Input
+	s.Tokens.Out += used.Output
+	s.Tokens.Cache.Read += used.Cache.Read
+	s.Tokens.Cache.Write += used.Cache.Write
 }
 
 // Duration returns the elapsed time since the session started.
@@ -179,7 +184,7 @@ func (s *Stats) Snapshot() Snapshot {
 		ParseRetries:   s.ParseRetries,
 		Compactions:    s.Compactions,
 		Tools:          ToolsSnapshot{Calls: s.Tools.Calls, Errors: s.Tools.Errors, Freq: freq},
-		Tokens:         TokensSnapshot{In: s.Tokens.In, Out: s.Tokens.Out},
+		Tokens:         s.Tokens,
 	}
 }
 
@@ -232,6 +237,10 @@ func (s *Stats) Display() string {
 
 	fmt.Fprintf(&b, "  Tokens (in):   %s\n", used)
 	fmt.Fprintf(&b, "  Tokens (out):  %s\n", out)
+	if s.Tokens.Cache != (usage.Cache{}) {
+		fmt.Fprintf(&b, "  Cache read:    %s\n", humanize.SIWithDigits(float64(s.Tokens.Cache.Read), 1, ""))
+		fmt.Fprintf(&b, "  Cache write:   %s\n", humanize.SIWithDigits(float64(s.Tokens.Cache.Write), 1, ""))
+	}
 	fmt.Fprintf(&b, "  Compactions:   %d\n", s.Compactions)
 
 	b.WriteString("\nTools\n")

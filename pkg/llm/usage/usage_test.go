@@ -181,3 +181,11 @@ func TestPercentOf(t *testing.T) {
 		})
 	}
 }
+
+func TestCachedUsageAccumulatesWithoutDoubleCounting(t *testing.T) {
+	used := usage.Usage{Input: 1000, Output: 50, Cache: usage.Cache{Read: 700, Write: 200}}
+	used.Add(usage.Usage{Input: 1200, Output: 70, Cache: usage.Cache{Read: 1000, Write: 100}})
+	if used.Total() != 2320 || used.Cache.Read != 1700 || used.Cache.Write != 300 {
+		t.Fatalf("usage = %+v, total = %d", used, used.Total())
+	}
+}

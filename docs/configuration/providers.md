@@ -230,3 +230,16 @@ Use `--no-cache` to force a fresh fetch, or `aura cache clean` to delete cached 
 ---
 
 Add as many providers as needed — create new YAML files in `providers/`. Any provider type can use a custom URL (remote Ollama instance, self-hosted OpenAI-compatible server, etc.).
+
+## Prompt caching
+
+Aura enables native automatic prompt caching for direct Anthropic conversations, using the provider's default ephemeral
+lifetime. One-off compaction summaries omit cache creation. Other providers retain their native caching behaviour;
+llama.cpp prefix reuse depends on the server retaining the relevant cache.
+
+Full input-token counts include cached tokens. Provider-reported cache reads and writes appear separately in `/stats`,
+saved session usage and debug response lines (`cache_read`, `cache_write`). They are subsets of input, not extra context.
+Zero counters can mean either no cache use or an endpoint that does not report it. Aura does not infer hits from latency.
+
+Changing tools, system instructions or compacting history can invalidate a prompt prefix. Ordinary turns preserve prior
+reminders; mode changes and deferred-tool loading still change the tools actually offered to the model.

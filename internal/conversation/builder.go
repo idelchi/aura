@@ -587,12 +587,6 @@ func (b *Builder) PruneEmptyAssistantMessages() {
 	b.history.PruneEmptyAssistantMessages()
 }
 
-// TrimDuplicateSynthetics removes duplicate synthetic messages from history,
-// keeping only the most recent occurrence of each.
-func (b *Builder) TrimDuplicateSynthetics() {
-	b.history.TrimDuplicateSynthetics()
-}
-
 // DeduplicateSystemMessages keeps only the first system message, removing duplicates.
 func (b *Builder) DeduplicateSystemMessages() {
 	b.history.KeepFirstByRole(roles.System)

@@ -85,27 +85,3 @@ func (ms Messages) WithoutThinking() Messages {
 
 	return result
 }
-
-// TrimDuplicateSynthetics keeps only the most recent occurrence of each synthetic message,
-// removing older duplicates. Non-synthetic messages are always kept.
-func (ms *Messages) TrimDuplicateSynthetics() {
-	// Count occurrences of each synthetic content
-	counts := make(map[string]int)
-
-	for _, msg := range *ms {
-		if msg.IsSynthetic() {
-			counts[msg.Content]++
-		}
-	}
-
-	// Delete all but the last occurrence (decrement count; delete while count > 0)
-	*ms = slices.DeleteFunc(*ms, func(msg Message) bool {
-		if !msg.IsSynthetic() {
-			return false
-		}
-
-		counts[msg.Content]--
-
-		return counts[msg.Content] > 0
-	})
-}

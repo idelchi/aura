@@ -15,11 +15,6 @@ type Compaction struct {
 	// MaxTokens is an absolute token count that triggers compaction when exceeded.
 	// Takes priority over Threshold — when set, percentage mode is not used.
 	MaxTokens int `yaml:"max_tokens"`
-	// TrimThreshold is the fill percentage at which duplicate synthetic messages are removed.
-	TrimThreshold float64 `yaml:"trim_threshold"`
-	// TrimMaxTokens is an absolute token count that triggers synthetic trimming when exceeded.
-	// Takes priority over TrimThreshold — when set, percentage mode is not used.
-	TrimMaxTokens int `yaml:"trim_max_tokens"`
 	// KeepLastMessages is the number of recent messages preserved during compaction.
 	KeepLastMessages int `yaml:"keep_last_messages"`
 	// Agent is the name of the agent to use for compaction (empty = current provider).
@@ -130,10 +125,6 @@ func (c *Compaction) ApplyDefaults() error {
 	}
 	if c.Threshold == 0 {
 		c.Threshold = 80
-	}
-
-	if c.TrimThreshold == 0 {
-		c.TrimThreshold = 50
 	}
 
 	if c.KeepLastMessages == 0 {

@@ -31,6 +31,9 @@ type Request struct {
 	// Store controls whether the response is stored server-side.
 	// nil = omit from request (default), false = required by codex provider.
 	Store *bool
+	// Cache enables explicit provider prompt caching (nil = provider default).
+	// Set false for one-off requests. Implicit server caching is unaffected.
+	Cache *bool
 	// Generation holds optional sampling, output, and thinking budget parameters.
 	// nil = no overrides (provider defaults apply).
 	Generation *generation.Generation

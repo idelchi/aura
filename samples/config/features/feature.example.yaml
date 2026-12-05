@@ -7,8 +7,6 @@
 compaction:
   threshold: 80                  # context fill % that triggers compaction (1-100)
   max_tokens: 0                  # absolute token count trigger (overrides threshold when set; 0 = use threshold)
-  trim_threshold: 50             # fill % for removing duplicate synthetic messages first
-  trim_max_tokens: 0             # absolute token count for trimming (overrides trim_threshold when set; 0 = use trim_threshold)
   keep_last_messages: 10         # recent messages preserved verbatim during compaction
   chunks: 3                      # sequential chunks (1 = single-pass, N = chunked summary)
   agent: Compaction              # dedicated agent for generating summaries

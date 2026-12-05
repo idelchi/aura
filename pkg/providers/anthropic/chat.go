@@ -67,9 +67,12 @@ func (c *Client) Chat(
 	return msg, u, nil
 }
 
-// buildProviderOptions sets Anthropic-specific thinking options.
+// buildProviderOptions sets Anthropic caching, thinking and structured output options.
 func buildProviderOptions(req request.Request) (fantasy.ProviderOptions, error) {
-	opts := &fanthropic.ProviderOptions{}
+	opts := &fanthropic.ProviderOptions{ExtraBody: make(map[string]any)}
+	if req.Cache == nil || *req.Cache {
+		opts.ExtraBody["cache_control"] = sdk.NewCacheControlEphemeralParam()
+	}
 	result := fantasy.ProviderOptions{fanthropic.Name: opts}
 	if format := req.ResponseFormat; format != nil {
 		switch format.Type {
@@ -78,7 +81,7 @@ func buildProviderOptions(req request.Request) (fantasy.ProviderOptions, error) 
 			if format.Schema == nil {
 				return nil, fmt.Errorf("json_schema response format requires a schema")
 			}
-			opts.ExtraBody = map[string]any{"output_config.format": sdk.JSONOutputFormatParam{Schema: format.Schema}}
+			opts.ExtraBody["output_config.format"] = sdk.JSONOutputFormatParam{Schema: format.Schema}
 		default:
 			return nil, fmt.Errorf("anthropic response format %q is not supported; use json_schema", format.Type)
 		}

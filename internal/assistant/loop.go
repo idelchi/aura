@@ -387,11 +387,6 @@ func (a *Assistant) processInputs(ctx context.Context, inputs []ui.UserInput) er
 			return nil
 		}
 
-		// Trim duplicate synthetic messages when approaching context limits
-		if a.ShouldTrim() {
-			a.TrimSynthetics()
-		}
-
 		// Auto-compact before chat if context exceeds threshold.
 		if a.ShouldCompact() {
 			a.builder.FinalizeAssistant()

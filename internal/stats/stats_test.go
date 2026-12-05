@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/idelchi/aura/internal/stats"
+	"github.com/idelchi/aura/pkg/llm/usage"
 )
 
 func TestNew(t *testing.T) {
@@ -149,7 +150,7 @@ func TestRecordTokens(t *testing.T) {
 			s := stats.New()
 
 			for _, call := range tt.calls {
-				s.RecordTokens(call[0], call[1])
+				s.RecordTokens(usage.Usage{Input: call[0], Output: call[1]})
 			}
 
 			if s.Tokens.In != tt.wantIn {
@@ -295,7 +296,7 @@ func TestDisplay(t *testing.T) {
 	s.RecordInteraction()
 	s.RecordTurn()
 	s.RecordToolCall("bash")
-	s.RecordTokens(1000, 500)
+	s.RecordTokens(usage.Usage{Input: 1000, Output: 500})
 
 	got := s.Display()
 
@@ -315,5 +316,20 @@ func TestDisplay(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("Display() missing value %q in output:\n%s", want, got)
 		}
+	}
+}
+
+func TestCachedTokensAppearInStats(t *testing.T) {
+	s := stats.New()
+	s.RecordTokens(usage.Usage{Input: 1000, Output: 50, Cache: usage.Cache{Read: 700, Write: 200}})
+	s.RecordTokens(usage.Usage{Input: 1200, Output: 70, Cache: usage.Cache{Read: 1000, Write: 100}})
+	if s.Tokens.In != 2200 || s.Tokens.Out != 120 || s.Tokens.Cache.Read != 1700 || s.Tokens.Cache.Write != 300 {
+		t.Fatalf("cache accounting = %+v", s.Tokens)
+	}
+	if snapshot := s.Snapshot(); snapshot.Tokens != s.Tokens {
+		t.Fatalf("snapshot lost cache counts: %+v", snapshot.Tokens)
+	}
+	if text := s.Display(); !strings.Contains(text, "Cache read:") || !strings.Contains(text, "Cache write:") {
+		t.Fatalf("cache breakdown missing: %s", text)
 	}
 }

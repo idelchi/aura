@@ -337,3 +337,15 @@ func TestChatReportsFinishReason(t *testing.T) {
 		}
 	}
 }
+
+func TestChatCachedInputIsAlreadyIncluded(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprint(w, "data: "+`{"id":"c","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"answer"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1000,"completion_tokens":5,"total_tokens":1005,"prompt_tokens_details":{"cached_tokens":900}}}`+"\n\ndata: [DONE]\n\n")
+	}))
+	defer server.Close()
+	_, got, err := New(server.URL, "", time.Second).Chat(t.Context(), request.Request{Model: model.Model{Name: "test"}}, nil)
+	if err != nil || got.Input != 1000 || got.Cache.Read != 900 || got.Total() != 1005 {
+		t.Fatalf("cached input double-counted or lost: %+v, %v", got, err)
+	}
+}
