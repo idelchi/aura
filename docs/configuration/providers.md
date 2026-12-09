@@ -217,8 +217,9 @@ Unknown fields, classes or durations fail at load.
 ## Catwalk Registry
 
 The `openai` provider resolves model IDs from `GET /models`, so gateways do not need a separate
-`GET /models/<id>` endpoint. Use the exact ID advertised by the gateway, such as
-`openai/gpt-5-nano` behind Bifrost. Requests retain that qualified ID; registry enrichment also
+`GET /models/<id>` endpoint. Explicit model IDs also work when absent from the catalog, such as gateway routing aliases.
+The server validates their availability when called; Aura does not invent capabilities for an unknown alias.
+Catalog errors still propagate. Requests retain that qualified ID; registry enrichment also
 recognizes the matching provider prefix. OpenAI models use the Responses API; other model IDs use Chat Completions. Catalog context lengths and reported vision, tools and reasoning capabilities are retained. Missing capability fields remain unknown.
 
 Model capabilities (context length, vision, thinking levels) are enriched at startup using [Catwalk](https://catwalk.charm.sh) metadata. Aura ships with compiled-in embedded data for offline use. On startup it fetches fresh data and caches it to `.aura/cache/catwalk/`; on failure it falls back to the disk cache then the embedded data.

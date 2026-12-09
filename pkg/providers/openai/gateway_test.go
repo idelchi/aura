@@ -26,7 +26,7 @@ func TestGatewayThinkingRequest(t *testing.T) {
 				switch r.URL.Path {
 				case "/v1/models":
 					w.Header().Set("Content-Type", "application/json")
-					_, _ = fmt.Fprint(w, `{"data":[{"id":"a9/gpt-oss:20b","object":"model"}]}`)
+					_, _ = fmt.Fprint(w, `{"data":[]}`)
 				case "/v1/chat/completions":
 					var body struct {
 						Model           string `json:"model"`
@@ -35,7 +35,7 @@ func TestGatewayThinkingRequest(t *testing.T) {
 					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 						t.Error(err)
 					}
-					if body.Model != "a9/gpt-oss:20b" || body.ReasoningEffort != effort {
+					if body.Model != "auto/qwen4:35b-a3b" || body.ReasoningEffort != effort {
 						t.Errorf("gateway request lost model or effort: %+v", body)
 					}
 					w.Header().Set("Content-Type", "text/event-stream")
@@ -49,7 +49,7 @@ func TestGatewayThinkingRequest(t *testing.T) {
 			defer server.Close()
 
 			client := New(server.URL+"/v1", "test-key", time.Second, nil, "")
-			m, err := client.Model(t.Context(), "a9/gpt-oss:20b")
+			m, err := client.Model(t.Context(), "auto/qwen4:35b-a3b")
 			if err != nil {
 				t.Fatal(err)
 			}

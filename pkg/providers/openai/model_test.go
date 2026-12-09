@@ -46,9 +46,9 @@ func TestModelFromCatalog(t *testing.T) {
 		}
 	}
 
-	for _, name := range []string{"jetson/gpt-4o-mini", "a9/gpt-oss:20b"} {
+	for _, name := range []string{"jetson/gpt-4o-mini", "a9/gpt-oss:20b", "auto/qwen4:35b-a3b"} {
 		m, err := client.Model(t.Context(), name)
-		if err != nil || m.Capabilities.Vision() || m.CapabilitiesKnown {
+		if err != nil || m.Name != name || m.Capabilities.Vision() || m.CapabilitiesKnown {
 			t.Fatalf("other provider must not inherit OpenAI metadata: %+v, %v", m, err)
 		}
 		got, err := m.NormalizeThinking(thinking.NewValue("medium"), false)
@@ -56,8 +56,10 @@ func TestModelFromCatalog(t *testing.T) {
 			t.Fatalf("missing gateway metadata rejected explicit thinking: %v, %v", got, err)
 		}
 	}
-	if _, err := client.Model(t.Context(), "missing"); err == nil || !strings.Contains(err.Error(), "not found") {
-		t.Fatalf("missing model error: %v", err)
+	for _, name := range []string{"", "  "} {
+		if _, err := client.Model(t.Context(), name); err == nil || !strings.Contains(err.Error(), "empty") {
+			t.Fatalf("empty model error: %v", err)
+		}
 	}
 }
 
