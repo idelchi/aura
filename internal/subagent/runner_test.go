@@ -10,6 +10,7 @@ import (
 	"github.com/idelchi/aura/internal/hooks"
 	"github.com/idelchi/aura/internal/subagent"
 	"github.com/idelchi/aura/internal/tools/filetime"
+	"github.com/idelchi/aura/internal/tools/vision"
 	"github.com/idelchi/aura/pkg/llm/message"
 	"github.com/idelchi/aura/pkg/llm/model"
 	"github.com/idelchi/aura/pkg/llm/request"
@@ -330,7 +331,7 @@ func TestRunResultGuardRejects(t *testing.T) {
 
 	r := newRunner(p, tool.Tools{ft})
 
-	r.ResultGuard = func(_ context.Context, toolName, result string) error {
+	r.ResultGuard = func(_ context.Context, toolName, result string, _ int) error {
 		return errors.New("result too large")
 	}
 
@@ -752,4 +753,28 @@ func (pt *policyCaptureTool) Pre(ctx context.Context, args map[string]any) error
 	}
 
 	return pt.fakeTool.Pre(ctx, args)
+}
+
+func TestSubagentImageIsolation(t *testing.T) {
+	for _, native := range []bool{true, false} {
+		p := &fakeProvider{responses: []message.Message{
+			toolCallMsg("id", "screen", nil), textMsg("done"),
+		}}
+		r := newRunner(p, tool.Tools{&fakeTool{name: "screen"}})
+		r.Vision = vision.Route{Native: native}
+		r.ExecuteOverride = func(ctx context.Context, _ tool.Tool, _ map[string]any) (string, error) {
+			if out := tool.ImageOutput(ctx); out != nil {
+				*out = append(*out, message.Image{Data: []byte("child")})
+			}
+			return "screen", nil
+		}
+		var parent message.Images
+		if _, err := r.Run(tool.WithImageOutput(t.Context(), &parent), "inspect"); err != nil {
+			t.Fatal(err)
+		}
+		history := p.requests[1].Messages
+		if len(parent) != 0 || (len(history[len(history)-1].Images) > 0) != native {
+			t.Fatalf("images routed to the wrong context (native=%v)", native)
+		}
+	}
 }

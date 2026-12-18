@@ -79,7 +79,7 @@ The feedback loop is too slow and output gets lost or truncated.
 | 30-config-layering         | overlay agents/hooks/modes/commands, multiple overlays, last-wins, empty overlay                                                                                       | No   |
 | 31-optin-wildcard          | opt_in wildcard immunity, explicit override, --include/--exclude with opt_in                                                                                           | No   |
 | 32-auto-mode               | /auto iterations, /done + Done tool, max_steps hard stop, done-reminder plugin                                                                                         | Yes  |
-| 33-media                   | vision/TTS/STT config, aura vision/speak/transcribe, aura query (jetson providers)                                                                                     | Yes  |
+| 33-media                   | vision/TTS/STT config, aura vision/speak/transcribe, aura query (local providers)                                                                                     | Yes  |
 | 34-reload-resume           | /reload config rebuild, /save + --continue resume, context retention                                                                                                   | Yes  |
 | 35-subagent                | subagent config, max_steps, default_agent, Task tool delegation                                                                                                        | Yes  |
 | 36-multi-prompt            | multi-prompt processing, slash + prompt combos, empty prompt handling                                                                                                  | No   |

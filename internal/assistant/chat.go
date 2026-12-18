@@ -73,6 +73,7 @@ func (a *Assistant) chat(ctx context.Context) (message.Message, error) {
 		}
 	}
 
+	history = history.WithToolImages(a.visionRoute().Native)
 	tools := agentTools.Schemas()
 
 	req := request.Request{

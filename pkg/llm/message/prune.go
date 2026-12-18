@@ -66,6 +66,7 @@ func pruneToolResults(msgs []Message, protectTokens, argThreshold int, estimate 
 			)
 
 			msgs[i].Content = pruned
+			msgs[i].Images = nil
 			msgs[i].Tokens = Tokens{Total: estimate(pruned)}
 
 		case msg.Role == roles.Assistant && len(msg.Calls) > 0:

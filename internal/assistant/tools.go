@@ -23,7 +23,9 @@ import (
 	"github.com/idelchi/aura/internal/task"
 	"github.com/idelchi/aura/internal/tools"
 	"github.com/idelchi/aura/internal/tools/filetime"
+	"github.com/idelchi/aura/internal/tools/vision"
 	"github.com/idelchi/aura/internal/ui"
+	"github.com/idelchi/aura/pkg/llm/message"
 	"github.com/idelchi/aura/pkg/llm/tool"
 	"github.com/idelchi/aura/pkg/llm/tool/call"
 	"github.com/idelchi/godyl/pkg/env"
@@ -44,6 +46,7 @@ type preparedCall struct {
 // execResult holds the output of Phase B (execution) for a single tool call.
 type execResult struct {
 	output   string
+	images   message.Images
 	err      error
 	duration time.Duration
 }
@@ -416,6 +419,7 @@ func (a *Assistant) executeTools(ctx context.Context, toolCalls []call.Call) {
 		output := res.output
 
 		if res.err != nil {
+			res.images = nil
 			debug.Log("[tool] %s failed in %v: %v", tc.Name, res.duration, res.err)
 			a.session.stats.RecordToolError(tc.Name)
 
@@ -480,7 +484,7 @@ func (a *Assistant) executeTools(ctx context.Context, toolCalls []call.Call) {
 			}
 
 			// Guard: reject oversized results before they enter conversation history.
-			if estVal, rejected, msg := a.CheckResult(ctx, output); rejected {
+			if estVal, rejected, msg := a.CheckResult(ctx, output, res.images); rejected {
 				debug.Log("[tool] %s result rejected: too large (%d tokens)", tc.Name, estVal)
 
 				// Execution already succeeded. Losing its output must not tell the
@@ -522,15 +526,19 @@ func (a *Assistant) executeTools(ctx context.Context, toolCalls []call.Call) {
 			}
 
 			if result != output {
-				est = a.estimator.Estimate(ctx, result)
+				est = a.estimator.Estimate(ctx, result) + res.images.EstimateTokens()
 			}
 
 			a.builder.CompleteToolCall(ctx, tc.ID, result, commitErr)
-			a.builder.AddToolResult(ctx, tc.Name, tc.ID, result, est)
+			a.builder.AddToolResult(ctx, tc.Name, tc.ID, result, est, res.images...)
 		}
 
 		a.injectMessages(injector.Bases(injections))
 	}
+}
+
+func (a *Assistant) visionRoute() vision.Route {
+	return vision.Resolve(a.cfg.Features.Vision, a.cfg.Agents, a.agent.Model, a.ResolvedModel())
 }
 
 // executeOne runs a single tool (sandbox or direct) and returns the result.
@@ -542,9 +550,11 @@ func (a *Assistant) executeOne(ctx context.Context, pc preparedCall) execResult 
 		a.send(ui.ToolOutputDelta{ToolName: pc.tc.Name, Line: line})
 	})
 
+	var images message.Images
+	streamCtx = a.visionRoute().Capture(streamCtx, &images)
 	start := time.Now()
 	output, err := a.executeTool(streamCtx, pc.tool, pc.tc.Arguments)
-	return execResult{output: output, err: err, duration: time.Since(start)}
+	return execResult{output: output, images: images, err: err, duration: time.Since(start)}
 }
 
 // executeTool enforces turn restrictions and the conversation budget at the shared
@@ -742,10 +752,10 @@ func truncateArgs(args map[string]any) string {
 // In "percentage" mode, rejects when adding output would push usage above Result.MaxPercentage.
 // Execution status is retained separately by call.Result, regardless of output admission.
 // Returns the token estimate (always computed), whether the result was rejected, and the rejection message.
-func (a *Assistant) CheckResult(ctx context.Context, output string) (est int, rejected bool, msg string) {
+func (a *Assistant) CheckResult(ctx context.Context, output string, images message.Images) (est int, rejected bool, msg string) {
 	cfg := a.cfg.Features.ToolExecution
 
-	est = a.estimator.Estimate(ctx, output)
+	est = a.estimator.Estimate(ctx, output) + images.EstimateTokens()
 
 	switch cfg.Mode {
 	case "percentage":
@@ -788,8 +798,8 @@ func (a *Assistant) CheckResult(ctx context.Context, output string) (est int, re
 // CheckInput estimates user input and rejects it if adding it would push context
 // usage above the configured percentage.
 // Returns the token estimate (always computed) and a rejection message ("" if accepted).
-func (a *Assistant) CheckInput(ctx context.Context, text string) (est int, msg string) {
-	est = a.estimator.Estimate(ctx, text)
+func (a *Assistant) CheckInput(ctx context.Context, text string, images message.Images) (est int, msg string) {
+	est = a.estimator.Estimate(ctx, text) + images.EstimateTokens()
 
 	maxPct := a.cfg.Features.ToolExecution.UserInputMaxPercentage
 	if maxPct <= 0 {

@@ -16,6 +16,7 @@ import (
 	"github.com/idelchi/aura/internal/lsp"
 	"github.com/idelchi/aura/internal/tools"
 	"github.com/idelchi/aura/internal/tools/filetime"
+	"github.com/idelchi/aura/internal/tools/vision"
 	"github.com/idelchi/aura/pkg/llm/message"
 	"github.com/idelchi/aura/pkg/llm/model"
 	"github.com/idelchi/aura/pkg/llm/request"
@@ -33,7 +34,7 @@ type PathChecker func(read, write []string) error
 
 // ResultGuardFunc checks whether a tool result is acceptable (e.g. size limits).
 // Return non-nil error to reject the result.
-type ResultGuardFunc func(ctx context.Context, toolName, result string) error
+type ResultGuardFunc func(ctx context.Context, toolName, result string, imageTokens int) error
 
 // Result is the outcome of a subagent run.
 type Result struct {
@@ -49,6 +50,8 @@ type Result struct {
 
 // Runner executes a mini tool loop: system prompt → user prompt → LLM ↔ tools → text response.
 type Runner struct {
+	// Vision holds the child model’s image routing and compression settings.
+	Vision vision.Route
 	// Provider is the LLM backend to call.
 	Provider providers.Provider
 	// Tools is the set of tools available to the subagent.
@@ -129,7 +132,7 @@ func (r *Runner) Run(ctx context.Context, prompt string) (Result, error) {
 		req := request.Request{
 			Model:         r.Model,
 			Think:         r.Think,
-			Messages:      builder.History().ForLLM(),
+			Messages:      builder.History().ForLLM().WithToolImages(r.Vision.Native),
 			ContextLength: contextLength,
 			Tools:         r.Tools.Schemas(),
 		}
@@ -276,6 +279,8 @@ func (r *Runner) executeToolCall(ctx context.Context, builder *conversation.Buil
 		execErr error
 	)
 
+	var images message.Images
+	ctx = r.Vision.Capture(ctx, &images)
 	if r.ExecuteOverride != nil {
 		output, execErr = r.ExecuteOverride(ctx, t, tc.Arguments)
 	} else {
@@ -363,12 +368,13 @@ func (r *Runner) executeToolCall(ctx context.Context, builder *conversation.Buil
 	// 6. Admit output independently of the execution outcome.
 	outcome := call.Result{Output: output}
 	if r.ResultGuard != nil {
-		if guardErr := r.ResultGuard(ctx, tc.Name, output); guardErr != nil {
+		if guardErr := r.ResultGuard(ctx, tc.Name, output, images.EstimateTokens()); guardErr != nil {
+			images = nil
 			outcome.Omission = guardErr.Error()
 		}
 	}
 
-	builder.AddToolResult(ctx, tc.Name, tc.ID, outcome.String(), 0)
+	builder.AddToolResult(ctx, tc.Name, tc.ID, outcome.String(), 0, images...)
 
 	result.ToolCalls++
 

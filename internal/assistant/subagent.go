@@ -10,6 +10,7 @@ import (
 	"github.com/idelchi/aura/internal/debug"
 	"github.com/idelchi/aura/internal/hooks"
 	"github.com/idelchi/aura/internal/subagent"
+	"github.com/idelchi/aura/internal/tools/vision"
 	"github.com/idelchi/aura/internal/ui"
 	"github.com/idelchi/aura/pkg/llm/tool"
 	"github.com/idelchi/aura/pkg/tokens"
@@ -53,6 +54,20 @@ func (a *Assistant) RunSubagent(ctx context.Context, agentName, prompt string) (
 		return subagent.Result{}, fmt.Errorf("resolve subagent model: %w", err)
 	}
 
+	route := vision.Resolve(childFeatures.Vision, a.cfg.Agents, child.Model, resolved)
+	if route.Native && childFeatures.Vision.Agent == "" {
+		// The initial agent was rendered before discovering the child's capabilities.
+		childCfg.Features = childFeatures
+		prompt, _, eager, _, err := childCfg.BuildAgent(child.Name, child.Mode, child.System, config.TemplateData{
+			Provider: config.ProviderData{Name: child.Model.Provider, URL: childCfg.Providers.Get(child.Model.Provider).URL},
+			Model:    config.NewModelData(resolved),
+		}, a.paths, a.rt)
+		if err != nil {
+			return subagent.Result{}, fmt.Errorf("rendering subagent: %w", err)
+		}
+		child.Prompt, child.Tools = prompt.String(), eager
+	}
+
 	// Config context overrides resolved context (same as main assistant's chat()).
 	contextLength := int(resolved.ContextLength)
 
@@ -88,6 +103,7 @@ func (a *Assistant) RunSubagent(ctx context.Context, agentName, prompt string) (
 		Tools:            tools,
 		Prompt:           child.Prompt,
 		Model:            resolved,
+		Vision:           route,
 		Think:            child.Model.Think.Ptr(),
 		ContextLength:    contextLength,
 		Events:           nil, // subagent builder events are not rendered in TUI
@@ -145,8 +161,8 @@ func (a *Assistant) PathChecker() subagent.PathChecker {
 func buildResultGuard(features config.Features, est *tokens.Estimator) subagent.ResultGuardFunc {
 	maxTokens := features.ToolExecution.Result.MaxTokens
 
-	return func(ctx context.Context, _, result string) error {
-		t := est.Estimate(ctx, result)
+	return func(ctx context.Context, _, result string, imageTokens int) error {
+		t := est.Estimate(ctx, result) + imageTokens
 		if maxTokens > 0 && t > maxTokens {
 			return fmt.Errorf("tool result too large (%d estimated tokens, limit %d)", t, maxTokens)
 		}

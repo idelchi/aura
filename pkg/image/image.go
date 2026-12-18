@@ -26,7 +26,20 @@ func New(path string) (Image, error) {
 	return Image(data), nil
 }
 
+// Crop selects a rectangle in original pixels, before downscaling.
+type Crop struct {
+	X      int `json:"x" jsonschema:"required,minimum=0"`
+	Y      int `json:"y" jsonschema:"required,minimum=0"`
+	Width  int `json:"width" jsonschema:"required,minimum=1"`
+	Height int `json:"height" jsonschema:"required,minimum=1"`
+}
+
 func (i Image) Compress(dimension, quality int) (Image, error) {
+	out, _, err := i.compress(dimension, quality, nil)
+	return out, err
+}
+
+func (i Image) compress(dimension, quality int, crop *Crop) (Image, image.Point, error) {
 	if dimension < 1 {
 		dimension = 384
 	}
@@ -35,22 +48,32 @@ func (i Image) Compress(dimension, quality int) (Image, error) {
 		quality = 75
 	}
 
-	image, _, err := image.Decode(bytes.NewReader(i))
+	src, _, err := image.Decode(bytes.NewReader(i))
 	if err != nil {
-		return nil, fmt.Errorf("decoding image: %w", err)
+		return nil, image.Point{}, fmt.Errorf("decoding image: %w", err)
 	}
 
-	// Resize to max dimension
-	image = resizeImage(image, dimension)
+	size := src.Bounds().Size()
+	if crop != nil {
+		b := src.Bounds()
+		if crop.X < 0 || crop.Y < 0 || crop.Width <= 0 || crop.Height <= 0 ||
+			crop.X > b.Dx()-crop.Width || crop.Y > b.Dy()-crop.Height {
+			return nil, image.Point{}, fmt.Errorf("crop outside %dx%d image", b.Dx(), b.Dy())
+		}
+		dst := image.NewRGBA(image.Rect(0, 0, crop.Width, crop.Height))
+		draw.Draw(dst, dst.Bounds(), src, b.Min.Add(image.Pt(crop.X, crop.Y)), draw.Src)
+		src = dst
+	}
+	src = resizeImage(src, dimension)
 
 	var buf bytes.Buffer
 
-	err = jpeg.Encode(&buf, image, &jpeg.Options{Quality: quality})
+	err = jpeg.Encode(&buf, src, &jpeg.Options{Quality: quality})
 	if err != nil {
-		return nil, fmt.Errorf("encoding jpeg: %w", err)
+		return nil, image.Point{}, fmt.Errorf("encoding jpeg: %w", err)
 	}
 
-	return Image(buf.Bytes()), nil
+	return Image(buf.Bytes()), size, nil
 }
 
 func (i Image) Save(path string) error {
@@ -69,10 +92,10 @@ func resizeImage(src image.Image, maxDim int) image.Image {
 
 	if w > h {
 		newW = maxDim
-		newH = h * maxDim / w
+		newH = max(1, h*maxDim/w)
 	} else {
 		newH = maxDim
-		newW = w * maxDim / h
+		newW = max(1, w*maxDim/h)
 	}
 
 	dst := image.NewRGBA(image.Rect(0, 0, newW, newH))

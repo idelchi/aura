@@ -368,10 +368,12 @@ func (b *Builder) AddAssistantMessage(msg message.Message) {
 
 // AddToolResult adds a tool execution result to the API history.
 // When estimatedTokens > 0, it is used directly (avoids re-estimation).
-func (b *Builder) AddToolResult(ctx context.Context, toolName, toolCallID, result string, estimatedTokens int) {
+func (b *Builder) AddToolResult(
+	ctx context.Context, toolName, toolCallID, result string, estimatedTokens int, images ...message.Image,
+) {
 	tokensVal := estimatedTokens
 	if tokensVal == 0 {
-		tokensVal = b.Estimate(ctx, result)
+		tokensVal = b.Estimate(ctx, result) + message.Images(images).EstimateTokens()
 	}
 
 	b.history.Add(message.Message{
@@ -379,6 +381,7 @@ func (b *Builder) AddToolResult(ctx context.Context, toolName, toolCallID, resul
 		ToolName:   toolName,
 		ToolCallID: toolCallID,
 		Content:    result,
+		Images:     images,
 		Tokens:     message.Tokens{Total: tokensVal},
 		CreatedAt:  time.Now(),
 	})
@@ -642,7 +645,7 @@ func (b *Builder) PruneToolResults(protectTokens, argThreshold int, estimate fun
 // BackfillToolTokens distributes an API-reported token delta across tool result
 // messages added since the last assistant message. Walks backward from the end.
 // Single tool result (common case) gets the full delta; multiple distribute
-// proportionally by content length.
+// proportionally by estimated tokens, including any attached images.
 func (b *Builder) BackfillToolTokens(delta int) {
 	if delta <= 0 {
 		return
@@ -650,7 +653,7 @@ func (b *Builder) BackfillToolTokens(delta int) {
 
 	var toolIndices []int
 
-	var totalLen int
+	var totalWeight int
 
 	for i, v := range slices.Backward(b.history) {
 		msg := v
@@ -661,11 +664,11 @@ func (b *Builder) BackfillToolTokens(delta int) {
 		if msg.Role == roles.Tool {
 			toolIndices = append(toolIndices, i)
 
-			totalLen += len(msg.Content)
+			totalWeight += msg.Tokens.Total
 		}
 	}
 
-	if len(toolIndices) == 0 || totalLen == 0 {
+	if len(toolIndices) == 0 || totalWeight == 0 {
 		return
 	}
 
@@ -681,7 +684,7 @@ func (b *Builder) BackfillToolTokens(delta int) {
 		if j == len(toolIndices)-1 {
 			b.history[idx].Tokens.Total = delta - assigned
 		} else {
-			share := delta * len(b.history[idx].Content) / totalLen
+			share := delta * b.history[idx].Tokens.Total / totalWeight
 
 			b.history[idx].Tokens.Total = share
 

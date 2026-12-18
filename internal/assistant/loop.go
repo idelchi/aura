@@ -815,7 +815,12 @@ func (a *Assistant) addUserInput(ctx context.Context, input string) (string, err
 		return "", nil
 	}
 
-	est, msg := a.CheckInput(ctx, text)
+	msgImages := make(message.Images, len(parsed.Images))
+	for i, img := range parsed.Images {
+		msgImages[i] = message.Image{Data: []byte(img)}
+	}
+
+	est, msg := a.CheckInput(ctx, text, msgImages)
 	if msg != "" {
 		// Context too full — try compacting before rejecting
 		a.send(ui.SpinnerMessage{Text: "Compacting context..."})
@@ -831,7 +836,7 @@ func (a *Assistant) addUserInput(ctx context.Context, input string) (string, err
 
 		// A successful summary or a skipped compaction does not prove admission
 		// is possible. Require enough space before treating this turn as accepted.
-		est, msg = a.CheckInput(ctx, text)
+		est, msg = a.CheckInput(ctx, text, msgImages)
 		if msg != "" {
 			return "", fmt.Errorf("%w after compaction: %s", ErrInputRejected, msg)
 		}
@@ -854,11 +859,6 @@ func (a *Assistant) addUserInput(ctx context.Context, input string) (string, err
 		a.session.dirty = true
 
 		return id, nil
-	}
-
-	msgImages := make(message.Images, len(parsed.Images))
-	for i, img := range parsed.Images {
-		msgImages[i] = message.Image{Data: []byte(img)}
 	}
 
 	id := a.builder.AddUserMessageWithImages(ctx, text, msgImages, est)

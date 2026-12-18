@@ -565,3 +565,14 @@ func TestNilSink_DoesNotPanic(t *testing.T) {
 	b.InjectMessage(context.Background(), roles.User, "synthetic")
 	b.EjectSyntheticMessages()
 }
+
+func TestBackfillAccountsForImageCost(t *testing.T) {
+	b := newBuilder(t, "")
+	b.AddToolResult(t.Context(), "Vision", "view", "image", 900, message.Image{Data: []byte("image")})
+	b.AddToolResult(t.Context(), "Read", "text", "a longer text receipt", 100)
+	b.BackfillToolTokens(500)
+	history := b.History()
+	if history[len(history)-1].Tokens.Total != 50 || history[len(history)-2].Tokens.Total != 450 {
+		t.Fatal("image costs were assigned to the longer text result")
+	}
+}

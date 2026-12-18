@@ -1,4 +1,4 @@
-// Package vision provides a tool for LLM-based image analysis and text extraction.
+// Package vision provides a tool for inline image inspection and delegated analysis.
 package vision
 
 import (
@@ -18,18 +18,18 @@ import (
 	"github.com/idelchi/aura/pkg/llm/roles"
 	"github.com/idelchi/aura/pkg/llm/stream"
 	"github.com/idelchi/aura/pkg/llm/tool"
-	"github.com/idelchi/godyl/pkg/path/file"
 )
 
 // Inputs defines the parameters for the Vision tool.
 type Inputs struct {
 	// Path is the file path to the image or PDF.
-	Path string `json:"path" jsonschema:"required,description=Path to the image or PDF file" validate:"required"`
-	// Instruction describes what to extract or analyze.
-	Instruction string `json:"instruction,omitempty" jsonschema:"description=What to extract or analyze (default: describe or extract text)"`
+	Path        string      `json:"path" jsonschema:"required,description=Path to the image or PDF file" validate:"required"`
+	Crop        *image.Crop `json:"crop,omitempty" jsonschema:"description=Optional region in original pixels from top left (images only)"`
+	Delegate    bool        `json:"delegate,omitempty" jsonschema:"description=Ask the configured vision agent for a separate text review instead of viewing directly"`
+	Instruction string      `json:"instruction,omitempty" jsonschema:"description=Self-contained question for a separate reviewer"`
 }
 
-// Tool implements vision-based image analysis via an LLM.
+// Tool lets an agent view local files or request a separate analysis.
 type Tool struct {
 	tool.Base
 
@@ -46,18 +46,16 @@ func New(cfg config.Config, paths config.Paths, rt *config.Runtime) *Tool {
 	return &Tool{
 		Text: tool.Text{
 			Description: heredoc.Doc(`
-					Reads an image or PDF file and sends it to a vision-capable LLM for analysis.
-					Returns the LLM's text response describing or extracting content from the image.
+					View an image or PDF directly in this conversation. Text-only models receive a separate vision agent's description.
+					For comparisons, call once per image in the same turn. Use crop to inspect small details before resizing.
 				`),
 			Usage: heredoc.Doc(`
-					Provide a file path to an image (PNG, JPG, GIF) or PDF.
-					Optionally provide an instruction describing what to extract or analyze.
-					If no instruction is given, the tool extracts text or describes visual content.
+					Provide a PNG, JPG, GIF or PDF path. For an independent review, set delegate and give a self-contained instruction.
 				`),
 			Examples: heredoc.Doc(`
 					{"path": "screenshot.png"}
-					{"path": "diagram.jpg", "instruction": "Describe the architecture shown in this diagram"}
-					{"path": "document.pdf", "instruction": "Extract all text from this document"}
+					{"path": "diagram.jpg", "crop": {"x": 20, "y": 40, "width": 400, "height": 300}}
+					{"path": "document.pdf", "delegate": true, "instruction": "Extract all text from this document"}
 				`),
 		},
 		Cfg:      cfg,
@@ -76,9 +74,9 @@ func (t *Tool) Schema() tool.Schema {
 	return tool.GenerateSchema[Inputs](t)
 }
 
-// Available checks if the vision agent is configured.
-func (t *Tool) Available() bool {
-	return t.Cfg.Features.Vision.Agent != ""
+// AvailableFor checks the active agent after feature and model resolution.
+func (t *Tool) AvailableFor(model config.ModelData, features config.Features) bool {
+	return model.Vision || features.Vision.Agent != ""
 }
 
 // Sandboxable returns false because the tool makes network calls to an LLM provider.
@@ -96,7 +94,7 @@ func (t *Tool) Paths(ctx context.Context, args map[string]any) (read, write []st
 	return []string{tool.ResolvePath(ctx, os.ExpandEnv(params.Path))}, nil, nil
 }
 
-// Execute reads an image/PDF, compresses it, sends it to a vision LLM, and returns the response.
+// Execute returns image parts to the caller or requests an independent text review.
 func (t *Tool) Execute(ctx context.Context, args map[string]any) (string, error) {
 	params, err := tool.ValidateInput[Inputs](args, t.Schema())
 	if err != nil {
@@ -109,27 +107,46 @@ func (t *Tool) Execute(ctx context.Context, args map[string]any) (string, error)
 		return "", err
 	}
 
+	settings, ok := ctx.Value(settingsKey{}).(config.Vision)
+	if !ok {
+		settings = t.Cfg.Features.Vision
+	}
+
+	out := tool.ImageOutput(ctx)
+	direct := out != nil && !params.Delegate
+	if !direct && settings.Agent == "" {
+		return "", errors.New("a separate review requires vision.agent")
+	}
+
+	imgs, size, err := image.Load(params.Path, settings.Dimension, settings.Quality, params.Crop)
+	if err != nil {
+		return "", fmt.Errorf("loading image: %w", err)
+	}
+	if len(imgs) == 0 {
+		return "", errors.New("document contains no images")
+	}
+
+	msgImages := make(message.Images, len(imgs))
+	for i, img := range imgs {
+		msgImages[i] = message.Image{Data: img}
+	}
+
+	if direct {
+		*out = append(*out, msgImages...)
+		if size.X == 0 {
+			return fmt.Sprintf("Viewing %s (%d pages)", params.Path, len(msgImages)), nil
+		}
+		return fmt.Sprintf("Viewing %s (original %dx%d)", params.Path, size.X, size.Y), nil
+	}
+
 	instruction := params.Instruction
 	if instruction == "" {
 		instruction = "Analyze this image. If it contains text, extract and return the text content. Otherwise, describe what you see."
 	}
 
-	visionCfg := t.Cfg.Features.Vision
-
-	visionAgent, err := agent.New(t.Cfg, t.CfgPaths, t.Rt, visionCfg.Agent)
+	visionAgent, err := agent.New(t.Cfg, t.CfgPaths, t.Rt, settings.Agent)
 	if err != nil {
-		return "", fmt.Errorf("creating vision agent %q: %w", visionCfg.Agent, err)
-	}
-
-	imgs, err := loadImages(params.Path, visionCfg.Dimension, visionCfg.Quality)
-	if err != nil {
-		return "", fmt.Errorf("loading image: %w", err)
-	}
-
-	// Build message images — always raw bytes; providers handle encoding
-	msgImages := make(message.Images, len(imgs))
-	for i, img := range imgs {
-		msgImages[i] = message.Image{Data: img}
+		return "", fmt.Errorf("creating vision agent %q: %w", settings.Agent, err)
 	}
 
 	mdl, err := visionAgent.Provider.Model(ctx, visionAgent.Model.Name)
@@ -162,31 +179,4 @@ func (t *Tool) Execute(ctx context.Context, args map[string]any) (string, error)
 	}
 
 	return content, nil
-}
-
-// loadImages reads the file at path and returns compressed image bytes.
-// For PDFs, returns one image per page. For regular images, returns a single-element slice.
-func loadImages(path string, dimension, quality int) (image.Images, error) {
-	ext := file.New(path).Extension()
-
-	if ext == "pdf" {
-		imgs, err := image.FromPDF(path)
-		if err != nil {
-			return nil, err
-		}
-
-		return imgs.Compress(dimension, quality)
-	}
-
-	img, err := image.New(path)
-	if err != nil {
-		return nil, err
-	}
-
-	compressed, err := img.Compress(dimension, quality)
-	if err != nil {
-		return nil, err
-	}
-
-	return image.Images{compressed}, nil
 }

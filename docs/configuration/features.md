@@ -121,10 +121,17 @@ thinking:
 
 ```yaml
 vision:
-  agent: "Vision" # must support vision
+  agent: "Vision" # optional reviewer for text-only agents, separate reviews and aura vision
   dimension: 1024 # max pixel dimension for compression
   quality: 75 # JPEG quality (1-100)
 ```
+
+The [Vision tool](../features/tools#vision) uses the current model directly when it advertises image
+support. If the provider reports no capability information for vision, Aura treats the exact provider and model named
+by the configured reviewer as image-capable. This also works for gateway aliases. An explicit negative takes precedence.
+
+Other models use the reviewer's text response. Without a reviewer, only models with known vision support get the tool.
+`aura vision` always uses the reviewer. `@Image[path]` always attaches the file to the current user message.
 
 ## Speech-to-Text (STT)
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/idelchi/aura/pkg/llm/message"
 	"github.com/idelchi/godyl/pkg/path/file"
 )
 
@@ -34,6 +35,20 @@ func WithSDKContext(ctx context.Context, sc any) context.Context {
 // SDKContextFromContext extracts the SDK context from the Go context, or nil.
 func SDKContextFromContext(ctx context.Context) any {
 	return ctx.Value(sdkContextKey{})
+}
+
+type imageOutputKey struct{}
+
+// WithImageOutput gives one invocation a destination for image parts alongside
+// its text result. Concurrent calls must each own their destination.
+func WithImageOutput(ctx context.Context, out *message.Images) context.Context {
+	return context.WithValue(ctx, imageOutputKey{}, out)
+}
+
+// ImageOutput returns nil for text-only callers.
+func ImageOutput(ctx context.Context) *message.Images {
+	out, _ := ctx.Value(imageOutputKey{}).(*message.Images)
+	return out
 }
 
 type streamCallbackKey struct{}

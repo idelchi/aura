@@ -38,7 +38,7 @@ func parseImages(input, workdir string, cfg ImageConfig) (string, image.Images, 
 			return match
 		}
 
-		imgs, err := loadImages(img.Path(), cfg.Dimension, cfg.Quality)
+		imgs, _, err := image.Load(img.Path(), cfg.Dimension, cfg.Quality, nil)
 		if err != nil {
 			warnings = append(warnings, fmt.Sprintf("@Image[%s]: %v", subs[1], err))
 
@@ -52,31 +52,4 @@ func parseImages(input, workdir string, cfg ImageConfig) (string, image.Images, 
 	})
 
 	return result, images, warnings
-}
-
-// loadImages reads the file at path and returns compressed image bytes.
-// For PDFs, returns one image per page. For regular images, returns a single-element slice.
-func loadImages(path string, dimension, quality int) (image.Images, error) {
-	ext := file.New(path).Extension()
-
-	if ext == "pdf" {
-		imgs, err := image.FromPDF(path)
-		if err != nil {
-			return nil, err
-		}
-
-		return imgs.Compress(dimension, quality)
-	}
-
-	img, err := image.New(path)
-	if err != nil {
-		return nil, err
-	}
-
-	compressed, err := img.Compress(dimension, quality)
-	if err != nil {
-		return nil, err
-	}
-
-	return image.Images{compressed}, nil
 }

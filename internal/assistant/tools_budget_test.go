@@ -25,21 +25,21 @@ func TestCheckResultBudget(t *testing.T) {
 	a.cfg.Features.ToolExecution.Mode = "percentage"
 	a.cfg.Features.ToolExecution.Result.MaxPercentage = 60
 	a.tokens.lastInput = 3046
-	_, rejected, msg := a.CheckResult(t.Context(), strings.Repeat("x", 2000))
+	_, rejected, msg := a.CheckResult(t.Context(), strings.Repeat("x", 2000), nil)
 	if !rejected || !strings.Contains(msg, "Remaining budget: 1869 tokens") {
 		t.Fatalf("incorrect cap: rejected=%v message=%s", rejected, msg)
 	}
 	a.tokens.lastInput = 8100
-	if _, rejected, _ := a.CheckResult(t.Context(), "notification sent"); !rejected {
+	if _, rejected, _ := a.CheckResult(t.Context(), "notification sent", nil); !rejected {
 		t.Error("short output bypassed the configured percentage ceiling")
 	}
-	_, rejected, msg = a.CheckResult(t.Context(), strings.Repeat("x", 300))
+	_, rejected, msg = a.CheckResult(t.Context(), strings.Repeat("x", 300), nil)
 	if !rejected || !strings.Contains(msg, "Remaining budget: 0 tokens (0%)") {
 		t.Errorf("overfull budget is not clamped: %s", msg)
 	}
 	a.cfg.Features.ToolExecution.Mode = "tokens"
 	a.cfg.Features.ToolExecution.Result.MaxTokens = 10
-	if _, rejected, _ := a.CheckResult(t.Context(), "notification sent"); !rejected {
+	if _, rejected, _ := a.CheckResult(t.Context(), "notification sent", nil); !rejected {
 		t.Error("fixed token limit was ignored")
 	}
 }

@@ -600,6 +600,15 @@ func (a *Assistant) ResolveModel(
 		}
 	}
 
+	// Without a reviewer the initial render omits Vision until discovery
+	// confirms that the active model can receive images.
+	if cache == &a.resolved.model && m.Capabilities.Vision() && a.cfg.Features.Vision.Agent == "" {
+		if err := a.rebuildState(); err != nil {
+			*cache = nil
+			return model.Model{}, err
+		}
+	}
+
 	debug.Log("[%s] resolved model: contextLength=%d", label, int(m.ContextLength))
 
 	return m, nil

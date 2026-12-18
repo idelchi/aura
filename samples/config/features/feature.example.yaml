@@ -37,9 +37,9 @@ thinking:
   keep_last: 5                   # recent messages whose thinking is preserved unchanged
   token_threshold: 300           # minimum tokens for a block to be stripped/rewritten
 
-# Vision — LLM-based image/PDF analysis.
+# Vision — inline images and optional independent reviews.
 vision:
-  agent: Vision                  # agent with a vision-capable model
+  agent: Vision                  # reviewer for text-only agents and aura vision
   dimension: 1024                # max pixel dimension for image compression
   quality: 75                    # JPEG quality (1-100)
 

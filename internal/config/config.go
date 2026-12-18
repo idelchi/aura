@@ -280,6 +280,20 @@ func (c Config) BuildAgent(
 	data.Agent = agent
 	data.Mode = ModeData{Name: mode}
 
+	// Scope model-dependent tools before bindings, deferral and prompt rendering.
+	// Registered tools are shared across agents, including concurrent subagents.
+	if rt != nil {
+		type conditional interface {
+			AvailableFor(ModelData, Features) bool
+		}
+		scoped := *rt
+		scoped.AllTools = slices.DeleteFunc(slices.Clone(rt.AllTools), func(t tool.Tool) bool {
+			check, ok := t.(conditional)
+			return ok && !check.AvailableFor(data.Model, c.Features)
+		})
+		rt = &scoped
+	}
+
 	// Resolve tools early so {{ .Tools.Eager }} is available to all templates.
 	eager, deferred, err := c.Tools(agent, mode, rt)
 	if err != nil {

@@ -27,6 +27,11 @@ type toolFilterProvider struct {
 	respond            func(request.Request) message.Message // records schemas and controls attempted calls
 }
 
+// Model keeps tool-loop tests offline when a config reload clears the model cache.
+func (p toolFilterProvider) Model(_ context.Context, name string) (model.Model, error) {
+	return model.Model{Name: name}, nil
+}
+
 // Chat returns the next response without contacting an inference service.
 func (p toolFilterProvider) Chat(_ context.Context, req request.Request, _ stream.Func) (message.Message, usage.Usage, error) {
 	return p.respond(req), usage.Usage{}, nil

@@ -11,7 +11,8 @@ Directives are special syntax in user input that trigger preprocessing before th
 
 ## @Image
 
-Embed images directly into user messages for vision-capable models. Images are resized and JPEG-compressed before attachment. If the current model doesn't support vision, a warning is shown (message still sent).
+Embed images directly into user messages. Aura resizes and JPEG-compresses them before attachment. The provider
+receives the images even when its catalog omits vision support.
 
 ```
 @Image[screenshot.png] What's wrong with this UI?
@@ -81,4 +82,5 @@ If quote parsing fails (e.g. unmatched quotes in natural text), arguments fall b
 
 Images and PDFs: PNG, JPG, JPEG, GIF, WebP, BMP, PDF
 
-The `@Image` directive handles PDFs by extracting one image per page. For single-image analysis and text extraction, the `Vision` tool is also available.
+The `@Image` directive handles PDFs by extracting one image per page.
+Agents can also open files themselves with the [Vision tool]({{ site.baseurl }}/features/tools#vision).

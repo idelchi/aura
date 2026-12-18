@@ -42,7 +42,7 @@ remain ordinary responses.
 | **TodoCreate**   | Create or update todo list                  | No          | No       |
 | **TodoList**     | Show todo list                              | No          | Yes      |
 | **TodoProgress** | Update todo item status                     | No          | No       |
-| **Vision**       | Image/PDF analysis via vision LLM           | No          | Yes      |
+| **Vision**       | View images and PDFs or request a review    | No          | Yes      |
 | **Transcribe**   | Speech-to-text via whisper server           | No          | Yes      |
 | **Speak**        | Text-to-speech via TTS server               | No          | Yes      |
 | **Batch**        | Group independent tool calls                | No          | No       |
@@ -186,6 +186,32 @@ Loose Markdown files directly or recursively beneath `.aura/skills/` remain supp
 | `global`          | `~/.aura/memory/` | Cross-project notes    |
 
 `MemoryWrite` takes `key`, `content`, and optional `scope`. `MemoryRead` supports read by `key`, list all, or search by `query`.
+
+## Vision
+
+`Vision` opens a local screenshot, diagram or PDF. A multimodal agent sees the pixels alongside the conversation and can
+answer follow-ups. For a before/after comparison, request each file in the same turn. Aura keeps the images in result
+order, including inside `Batch`. A PDF contributes one image per page.
+
+```json
+{"path": "before.png"}
+{"path": "after.png"}
+{"path": "after.png", "crop": {"x": 120, "y": 40, "width": 480, "height": 240}}
+```
+
+Use `crop` for fine detail. Coordinates start at the top left in **original image pixels**. Aura crops before resizing
+and reports the original size. Cropping applies to images only.
+
+For a second opinion, set `delegate` and give the reviewer a self-contained question. The reviewer sees only that
+file and instruction. Text-only agents use the reviewer automatically.
+
+```json
+{"path": "after.png", "delegate": true, "instruction": "Which labels overlap the map?"}
+```
+
+Direct views count towards the context budget. The session stores compressed images with their tool results, so
+resuming still works after temporary files disappear. Pruning removes the images with the result. Compaction retains
+images only in preserved messages. Keep source files for later inspection.
 
 ## Full-File Writes
 

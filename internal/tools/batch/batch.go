@@ -10,6 +10,7 @@ import (
 
 	"github.com/MakeNowJust/heredoc/v2"
 
+	"github.com/idelchi/aura/pkg/llm/message"
 	"github.com/idelchi/aura/pkg/llm/tool"
 	"github.com/idelchi/aura/pkg/truncate"
 )
@@ -107,6 +108,7 @@ type subResult struct {
 	Name   string
 	Output string
 	Error  string
+	Images message.Images
 }
 
 // isNonParallel reports whether a tool must run sequentially.
@@ -136,37 +138,38 @@ func (t *Tool) Execute(ctx context.Context, params map[string]any) (string, erro
 		}
 	}
 
-	// Pass 1: dispatch parallel-safe tools concurrently.
-	var wg sync.WaitGroup
-
-	for i, call := range input.Calls {
-		if disallowed[call.Name] || t.isNonParallel(call.Name) {
-			continue
+	images := tool.ImageOutput(ctx)
+	run := func(i int) {
+		call := input.Calls[i]
+		r := &results[i]
+		r.Name = call.Name
+		child := ctx
+		if images != nil {
+			child = tool.WithImageOutput(ctx, &r.Images)
 		}
-
-		wg.Go(func() {
-			output, err := t.Run(ctx, call.Name, call.Arguments)
-			if err != nil {
-				results[i] = subResult{Name: call.Name, Error: err.Error()}
-			} else {
-				results[i] = subResult{Name: call.Name, Output: output}
-			}
-		})
+		output, err := t.Run(child, call.Name, call.Arguments)
+		if err != nil {
+			r.Error = err.Error()
+			return
+		}
+		r.Output = output
 	}
 
+	var wg sync.WaitGroup
+	for i, call := range input.Calls {
+		if !disallowed[call.Name] && !t.isNonParallel(call.Name) {
+			wg.Go(func() { run(i) })
+		}
+	}
 	wg.Wait()
 
-	// Pass 2: execute non-parallel tools sequentially.
 	for i, call := range input.Calls {
-		if disallowed[call.Name] || !t.isNonParallel(call.Name) {
-			continue
+		if !disallowed[call.Name] && t.isNonParallel(call.Name) {
+			run(i)
 		}
-
-		output, err := t.Run(ctx, call.Name, call.Arguments)
-		if err != nil {
-			results[i] = subResult{Name: call.Name, Error: err.Error()}
-		} else {
-			results[i] = subResult{Name: call.Name, Output: output}
+		// Order matches the textual sections, regardless of completion order.
+		if images != nil && results[i].Error == "" {
+			*images = append(*images, results[i].Images...)
 		}
 	}
 
