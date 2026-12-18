@@ -34,7 +34,13 @@ For llama.cpp and llama-swap, `on`/`off` set `chat_template_kwargs.enable_thinki
 
 Retained assistant thinking is sent back to llama.cpp and llama-swap as `reasoning_content`, including turns that call tools. The agent's history management controls which thinking is retained; the provider forwards that retained content.
 
-For OpenAI-compatible gateways such as Bifrost, `on` requests `medium` effort, `off` requests `none`, and `auto` omits the override. Explicit efforts pass through unless model metadata rejects them. The upstream must support that contract: effort alone cannot enable a llama.cpp template whose server default is disabled and which requires `enable_thinking`. Use the native provider when those template controls are needed. Streamed `reasoning_content` is retained separately from answer text.
+For OpenAI-compatible gateways such as Bifrost, `on` requests `medium`, `off` requests `none`, and `auto` omits the
+override. Aura sends an explicit effort as `reasoning.effort` on Responses or `reasoning_effort` on Chat Completions,
+including for routing aliases. Use the native provider if the model also requires `enable_thinking`.
+
+Aura records Responses reasoning text or summary deltas and Chat Completions `reasoning_content` separately from
+the answer. Use `/verbose true` to see them as they arrive. A server can report reasoning tokens without returning
+any text to display. Those tokens count toward output once.
 
 Set per-agent in the agent frontmatter via `model.think`.
 

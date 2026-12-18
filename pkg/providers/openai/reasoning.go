@@ -8,7 +8,7 @@ import (
 )
 
 // streamReasoning preserves the reasoning_content extension emitted by local
-// OpenAI-compatible servers and gateways. Responses API reasoning is handled by Fantasy.
+// OpenAI-compatible Chat Completions servers and gateways.
 func streamReasoning(chunk openai.ChatCompletionChunk, yield func(fantasy.StreamPart) bool, state map[string]any) (map[string]any, bool) {
 	if len(chunk.Choices) == 0 {
 		return state, true

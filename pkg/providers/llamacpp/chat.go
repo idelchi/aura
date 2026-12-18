@@ -129,9 +129,10 @@ func (c *Client) Chat(
 	}
 
 	u := usage.Usage{
-		Input:  int(acc.Usage.PromptTokens),
-		Output: int(acc.Usage.CompletionTokens),
-		Cache:  usage.Cache{Read: int(acc.Usage.PromptTokensDetails.CachedTokens)},
+		Input:     int(acc.Usage.PromptTokens),
+		Output:    int(acc.Usage.CompletionTokens),
+		Reasoning: int(acc.Usage.CompletionTokensDetails.ReasoningTokens),
+		Cache:     usage.Cache{Read: int(acc.Usage.PromptTokensDetails.CachedTokens)},
 	}
 
 	return msg, u, nil

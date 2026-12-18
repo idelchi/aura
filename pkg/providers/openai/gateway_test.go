@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/idelchi/aura/pkg/llm/message"
+	"github.com/idelchi/aura/pkg/llm/model"
 	"github.com/idelchi/aura/pkg/llm/request"
 	"github.com/idelchi/aura/pkg/llm/roles"
 	"github.com/idelchi/aura/pkg/llm/thinking"
@@ -64,6 +66,81 @@ func TestGatewayThinkingRequest(t *testing.T) {
 			}, nil)
 			if err != nil || msg.Content != "OK" || msg.Thinking != "Working it out." {
 				t.Fatalf("gateway response = %q, error = %v", msg.Content, err)
+			}
+		})
+	}
+}
+
+func TestResponsesThinking(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ name, event, effort, want string }{
+		{"gateway", "response.reasoning_text.delta", "high", "high"},
+		{"summary", "response.reasoning_summary_text.delta", "auto", ""},
+		{"disabled", "", "off", "none"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			received := make(chan struct{}, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Model     string `json:"model"`
+					Reasoning struct {
+						Effort string `json:"effort"`
+					} `json:"reasoning"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				if r.URL.Path != "/v1/responses" || body.Model != "auto/qwen4:35b-a3b" || body.Reasoning.Effort != tc.want {
+					t.Errorf("request = %s %+v", r.URL.Path, body)
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				if tc.event != "" {
+					_, _ = fmt.Fprint(w, `data: {"type":"response.output_item.added","item":{"id":"rs","type":"reasoning"}}`+"\n\n")
+					_, _ = fmt.Fprintf(w, "event: %s\ndata: "+`{"type":%q,"item_id":"rs","delta":"first "}`+"\n\n", tc.event, tc.event)
+					w.(http.Flusher).Flush()
+					select {
+					case <-received:
+					case <-time.After(2 * time.Second):
+						t.Error("reasoning was not streamed before completion")
+					}
+					_, _ = fmt.Fprintf(w, "data: "+`{"type":%q,"item_id":"rs","delta":"second"}`+"\n\n", tc.event)
+					_, _ = fmt.Fprint(w, `data: {"type":"response.output_item.done","item":{"id":"rs","type":"reasoning"}}`+"\n\n")
+				}
+				_, _ = fmt.Fprint(w, `data: {"type":"response.output_text.delta","item_id":"msg","delta":"response.reasoning_text.delta"}`+"\n\n")
+				_, _ = fmt.Fprint(w, `data: {"type":"response.output_item.added","output_index":2,"item":{"type":"function_call","call_id":"c1","name":"Read"}}`+"\n\n")
+				_, _ = fmt.Fprint(w, `data: {"type":"response.output_item.done","output_index":2,"item":{"type":"function_call","call_id":"c1","name":"Read","arguments":"{}"}}`+"\n\n")
+				_, _ = fmt.Fprint(w, `data: {"type":"response.completed","response":{"status":"completed","usage":{"output_tokens":14,"output_tokens_details":{"reasoning_tokens":9}}}}`+"\n\n")
+			}))
+			defer server.Close()
+
+			client := New(server.URL+"/v1", "test", 5*time.Second, nil, "responses")
+			var trace strings.Builder
+			msg, used, err := client.Chat(t.Context(), request.Request{
+				Model:    model.Model{Name: "auto/qwen4:35b-a3b"},
+				Think:    thinking.NewValue(tc.effort).Ptr(),
+				Messages: message.Messages{{Role: roles.User, Content: "Reply OK."}},
+			}, func(reasoning, content string, done bool) error {
+				if reasoning != "" && trace.Len() == 0 {
+					received <- struct{}{}
+				}
+				trace.WriteString(reasoning)
+				return nil
+			})
+			want := ""
+			if tc.event != "" {
+				want = "first second"
+			}
+			if err != nil || msg.Thinking != want || trace.String() != want || msg.Content != "response.reasoning_text.delta" {
+				t.Fatalf("response = %+v, streamed = %q, err = %v", msg, trace.String(), err)
+			}
+			if len(msg.Calls) != 1 || msg.Calls[0].Name != "Read" || msg.Calls[0].ID != "c1" {
+				t.Fatalf("calls = %+v", msg.Calls)
+			}
+			if used.Reasoning != 9 || used.Total() != 14 {
+				t.Fatalf("usage = %+v", used)
 			}
 		})
 	}

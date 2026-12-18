@@ -156,12 +156,16 @@ func (a *Assistant) chat(ctx context.Context) (message.Message, error) {
 		}
 	}
 
-	// Set exact output tokens on the assistant response with breakdown.
-	// Uses provider tokenizer (estimateTokens) for content/thinking split.
-	// Tools is the exact remainder — avoids estimating structured JSON.
+	// Providers may count reasoning even when they return only a summary.
+	thinkingTokens := usageData.Reasoning
+	if thinkingTokens == 0 {
+		thinkingTokens = a.estimator.Estimate(ctx, response.Thinking)
+	}
 	contentTokens := a.estimator.Estimate(ctx, response.Content)
-	thinkingTokens := a.estimator.Estimate(ctx, response.Thinking)
-	toolsTokens := max(usageData.Output-contentTokens-thinkingTokens, 0)
+	toolsTokens := 0
+	if len(response.Calls) > 0 {
+		toolsTokens = max(usageData.Output-contentTokens-thinkingTokens, 0)
+	}
 
 	response.Tokens = message.Tokens{
 		Total:    usageData.Output,

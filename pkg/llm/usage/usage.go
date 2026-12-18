@@ -19,6 +19,8 @@ type Usage struct {
 	Input int `json:"input"`
 	// Output is the number of completion tokens.
 	Output int `json:"output"`
+	// Reasoning is the provider-reported portion of Output spent thinking.
+	Reasoning int `json:"reasoning,omitempty"`
 	// Cache breaks down provider-reported input cache usage. Zero can also mean unreported.
 	Cache Cache `json:"cache,omitzero"`
 }
@@ -32,6 +34,7 @@ func (u Usage) Total() int {
 func (u *Usage) Add(other Usage) {
 	u.Input += other.Input
 	u.Output += other.Output
+	u.Reasoning += other.Reasoning
 	u.Cache.Read += other.Cache.Read
 	u.Cache.Write += other.Cache.Write
 }

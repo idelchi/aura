@@ -15,17 +15,12 @@ import (
 	fantasyopenai "charm.land/fantasy/providers/openai"
 )
 
-// Chat sends a streaming request via Fantasy using the Responses API.
+// Chat sends a streaming request via Fantasy.
 func (c *Client) Chat(
 	ctx context.Context,
 	req request.Request,
 	streamFunc stream.Func,
 ) (message.Message, usage.Usage, error) {
-	lm, err := c.LanguageModel(ctx, req)
-	if err != nil {
-		return message.Message{}, usage.Usage{}, adapter.MapError(err)
-	}
-
 	call := adapter.ToCall(req.Messages, req.Tools, true)
 	adapter.SetGeneration(&call, req.Generation)
 
@@ -36,7 +31,7 @@ func (c *Client) Chat(
 
 	call.ProviderOptions = opts
 
-	iter, err := lm.Stream(ctx, call)
+	iter, err := c.Stream(ctx, req, call)
 	if err != nil {
 		return message.Message{}, usage.Usage{}, adapter.MapError(err)
 	}

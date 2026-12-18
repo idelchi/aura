@@ -35,6 +35,21 @@ func TestStreamPreservesFullContextAndCacheUsage(t *testing.T) {
 	}
 }
 
+func TestReasoningUsage(t *testing.T) {
+	t.Parallel()
+	for _, provider := range []string{"google", "openai", "openrouter"} {
+		used := fantasy.Usage{OutputTokens: 50, ReasoningTokens: 30}
+		if provider == "google" {
+			used.OutputTokens -= used.ReasoningTokens
+		}
+		var total usage.Usage
+		total.Add(adapter.FromUsage(used, provider))
+		if total.Output != 50 || total.Reasoning != 30 || total.Total() != 50 {
+			t.Errorf("%s: %+v", provider, total)
+		}
+	}
+}
+
 // TestStreamReportsFinishReason carries the finish part's reason onto the message for
 // every provider built on the Fantasy stream (OpenAI, Anthropic, Google, OpenRouter, Codex).
 func TestStreamReportsFinishReason(t *testing.T) {

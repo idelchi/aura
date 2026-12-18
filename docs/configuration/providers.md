@@ -178,7 +178,11 @@ local_models:
 
 Both share the chat implementation. llama-swap routes native properties, template application and tokenization through `/upstream/<model>/`; its unload API is `/api/models/unload/<model>`. Loading requests the worker's properties. These routes differ from llama.cpp's native router, which uses `/models/load` and `/models/unload`.
 
-Model listings retain the context and capabilities the server advertises. Resolving a selected llama.cpp model also reads `/props` and checks whether applying its template with thinking enabled versus disabled changes the prompt. This uses no generated tokens. An unchanged template or an unavailable template endpoint leaves boolean thinking support unknown; it does not establish that reasoning is unsupported. Prior-reasoning preservation is a separate capability.
+Model listings retain the context and capabilities the server advertises. Aura reads effort levels from
+`reasoning.supported_efforts` in the catalog and `chat_template_caps.reasoning_effort_levels` in the selected
+worker's `/props`. If thinking support is unknown, Aura compares templates with thinking enabled and disabled.
+This uses no generated tokens. An unchanged template or an unavailable template endpoint leaves support unknown.
+Preserving prior reasoning is a separate capability.
 
 Bifrost uses `type: openai` with its `/v1` URL and qualified model IDs. It does not expose llama-swap's native control endpoints. Reasoning efforts follow the OpenAI contract; model-specific template switches are not inferred or injected into gateway requests. If the upstream has no token-count endpoint, native estimation reports that limitation and uses the configured local estimator. Use `rough+tiktoken` explicitly when native counting is unavailable.
 
@@ -220,7 +224,9 @@ The `openai` provider resolves model IDs from `GET /models`, so gateways do not 
 `GET /models/<id>` endpoint. Explicit model IDs also work when absent from the catalog, such as gateway routing aliases.
 The server validates their availability when called; Aura does not invent capabilities for an unknown alias.
 Catalog errors still propagate. Requests retain that qualified ID; registry enrichment also
-recognizes the matching provider prefix. OpenAI models use the Responses API; other model IDs use Chat Completions. Catalog context lengths and reported vision, tools and reasoning capabilities are retained. Missing capability fields remain unknown.
+recognizes the matching provider prefix. The provider's `api` setting selects the wire protocol.
+Catalog context lengths and reported vision, tools and reasoning capabilities are retained. Missing capability
+fields remain unknown.
 
 Model capabilities (context length, vision, thinking levels) are enriched at startup using [Catwalk](https://catwalk.charm.sh) metadata. Aura ships with compiled-in embedded data for offline use. On startup it fetches fresh data and caches it to `.aura/cache/catwalk/`; on failure it falls back to the disk cache then the embedded data.
 

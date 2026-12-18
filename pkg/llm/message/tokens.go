@@ -12,12 +12,9 @@ type Tokens struct {
 	// Content is the estimated token count for the message content.
 	// Populated via provider tokenizer (estimateTokens). Assistant messages only.
 	Content int `json:"content,omitempty"`
-	// Thinking is the estimated token count for the thinking/reasoning content.
-	// Populated via provider tokenizer (estimateTokens). Assistant messages only.
+	// Thinking is the reported reasoning token count, or an estimate from the trace.
 	Thinking int `json:"thinking,omitempty"`
-	// Tools is Total - Content - Thinking. Assistant messages only.
-	// Captures the actual cost of tool call JSON, argument encoding, special tokens.
-	// Derived as the exact remainder — avoids estimating structured JSON where estimation is worst.
+	// Tools estimates tool call cost from the remaining output on turns with calls.
 	Tools int `json:"tools,omitempty"`
 }
 

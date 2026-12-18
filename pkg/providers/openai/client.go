@@ -93,13 +93,20 @@ func New(baseURL, token string, timeout time.Duration, headers map[string]string
 	}
 }
 
-// LanguageModel applies request-local extensions without changing the shared client.
-// Numeric thinking budgets are an extension supported by compatible servers, not the OpenAI API.
-func (c *Client) LanguageModel(ctx context.Context, req request.Request) (fantasy.LanguageModel, error) {
+// Stream applies request-local extensions without changing the shared client.
+func (c *Client) Stream(ctx context.Context, req request.Request, call fantasy.Call) (fantasy.StreamResponse, error) {
 	provider := c.Fantasy
-	sdkOpts, err := ResponseFormatOptions(req.ResponseFormat, c.ResponsesAPI(req.Model.Name))
+	responses := c.ResponsesAPI(req.Model.Name)
+	sdkOpts, err := ResponseFormatOptions(req.ResponseFormat, responses)
 	if err != nil {
 		return nil, err
+	}
+	if responses {
+		sdkOpts = append(sdkOpts, option.WithMiddleware(reasoningStream))
+		// Fantasy filters reasoning options by model name, which excludes gateway aliases.
+		if opts, ok := call.ProviderOptions[fantasyopenai.Name].(*fantasyopenai.ResponsesProviderOptions); ok && opts.ReasoningEffort != nil {
+			sdkOpts = append(sdkOpts, option.WithJSONSet("reasoning.effort", *opts.ReasoningEffort))
+		}
 	}
 	if g := req.Generation; g != nil && g.ThinkBudget != nil {
 		sdkOpts = append(sdkOpts, option.WithJSONSet("thinking_budget_tokens", *g.ThinkBudget))
@@ -112,5 +119,10 @@ func (c *Client) LanguageModel(ctx context.Context, req request.Request) (fantas
 			return nil, err
 		}
 	}
-	return provider.LanguageModel(ctx, req.Model.Name)
+	lm, err := provider.LanguageModel(ctx, req.Model.Name)
+	if err != nil {
+		return nil, err
+	}
+
+	return lm.Stream(ctx, call)
 }

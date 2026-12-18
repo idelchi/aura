@@ -151,15 +151,19 @@ func ToTools(schemas tool.Schemas, preserveOrder bool) []fantasy.Tool {
 // OpenRouter subtract cache reads; Anthropic reports reads and writes separately.
 // Google's prompt count already includes cached tokens.
 func FromUsage(used fantasy.Usage, providerName string) usage.Usage {
-	input := used.InputTokens
+	input, output := used.InputTokens, used.OutputTokens
 	switch providerName {
 	case "anthropic", "openai", "openrouter":
 		input += used.CacheReadTokens + used.CacheCreationTokens
+	case "google":
+		// Gemini reports candidate and thought tokens separately.
+		output += used.ReasoningTokens
 	}
 	return usage.Usage{
-		Input:  int(input),
-		Output: int(used.OutputTokens),
-		Cache:  usage.Cache{Read: int(used.CacheReadTokens), Write: int(used.CacheCreationTokens)},
+		Input:     int(input),
+		Output:    int(output),
+		Reasoning: int(used.ReasoningTokens),
+		Cache:     usage.Cache{Read: int(used.CacheReadTokens), Write: int(used.CacheCreationTokens)},
 	}
 }
 
