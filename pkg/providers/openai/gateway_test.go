@@ -14,6 +14,7 @@ import (
 	"github.com/idelchi/aura/pkg/llm/request"
 	"github.com/idelchi/aura/pkg/llm/roles"
 	"github.com/idelchi/aura/pkg/llm/thinking"
+	"github.com/idelchi/aura/pkg/llm/tool/call"
 )
 
 // TestGatewayThinkingRequest checks the wire request, not just provider options.
@@ -66,6 +67,78 @@ func TestGatewayThinkingRequest(t *testing.T) {
 			}, nil)
 			if err != nil || msg.Content != "OK" || msg.Thinking != "Working it out." {
 				t.Fatalf("gateway response = %q, error = %v", msg.Content, err)
+			}
+		})
+	}
+}
+
+func TestGatewayReasoningReplay(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, api string
+		replay    bool
+	}{
+		{"local/coder", "responses", true},
+		{"local/vision", "", true},
+		{"other/model", "chat_completions", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/v1/chat/completions" {
+					t.Errorf("unexpected path %s", r.URL.Path)
+				}
+				var body struct {
+					Messages []struct {
+						Role      string
+						Reasoning *string               `json:"reasoning_content"`
+						Calls     []struct{ ID string } `json:"tool_calls"`
+					}
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+					return
+				}
+				if len(body.Messages) != 6 {
+					t.Errorf("got %d messages", len(body.Messages))
+					return
+				}
+				for i, msg := range body.Messages {
+					want := map[int]string{1: "earlier", 3: "lookup"}[i]
+					if tc.replay && want != "" {
+						if msg.Role != "assistant" || msg.Reasoning == nil || *msg.Reasoning != want {
+							t.Errorf("message %d missing its reasoning", i)
+						}
+					} else if msg.Reasoning != nil {
+						t.Errorf("unexpected reasoning on message %d", i)
+					}
+				}
+				if calls := body.Messages[3].Calls; len(calls) != 1 || calls[0].ID != "call_a" {
+					t.Errorf("lost tool call: %v", calls)
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(w, "data: "+`{"id":"end","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"OK"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+			}))
+			defer server.Close()
+			client := New(server.URL+"/v1", "test", time.Second, nil, tc.api, "local/*")
+			if tc.api == "responses" && !client.ResponsesAPI("other/hosted") {
+				t.Fatal("local override changed the hosted route")
+			}
+			_, _, err := client.Chat(t.Context(), request.Request{
+				Model: model.Model{Name: tc.name},
+				Messages: message.Messages{
+					{Role: roles.User, Content: "Hello"},
+					{Role: roles.Assistant, Content: "Hi", Thinking: "earlier"},
+					{Role: roles.User, Content: "Check"},
+					{Role: roles.Assistant, Thinking: "dropped"},
+					{Role: roles.Assistant, Thinking: "lookup", Calls: []call.Call{{ID: "call_a", Name: "Clock"}}},
+					{Role: roles.Tool, ToolCallID: "call_a", Content: "12:00"},
+					{Role: roles.Assistant, Content: "Noon"},
+				},
+			}, nil)
+			if err != nil {
+				t.Fatal(err)
 			}
 		})
 	}

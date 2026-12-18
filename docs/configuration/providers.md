@@ -47,6 +47,8 @@ provider_name:
   # Wire API for type openai only: responses or chat_completions.
   # Omitted: SDK model-name detection. Set responses for current OpenAI models.
   # api: responses
+  # reasoning_content_models:
+  #   - local/*
 
   # How long models stay loaded in VRAM (Ollama only). Go duration syntax.
   # keep_alive: 15m
@@ -89,6 +91,12 @@ Set `api: chat_completions` for a server that only implements Chat Completions. 
 to models introduced after the SDK was released; an unrecognized name must not determine which endpoint you use.
 Omitting `api` retains the SDK's model-name detection. Copilot follows its discovered supported endpoints, and
 Codex always uses Responses.
+
+For mixed gateways, list model names or `*` patterns under `reasoning_content_models` on the `openai` provider.
+Matching models use Chat Completions even when the provider defaults to Responses. Aura sends the retained thinking
+of each assistant message in `reasoning_content`, including messages with tool calls. Use only for endpoints that
+accept that field. Other models keep the provider's usual API. The patterns match the full model ID sent to the
+gateway, including any routing prefix. They do not affect model discovery or restore reasoning removed by compaction.
 
 For `type: openrouter`, `url` applies to model discovery, embeddings and streaming chat. Omit it to use
 `https://openrouter.ai/api/v1`, or supply an absolute HTTP(S) base URL for an OpenRouter-compatible gateway, including

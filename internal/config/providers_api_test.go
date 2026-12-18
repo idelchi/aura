@@ -6,6 +6,15 @@ import (
 	"github.com/idelchi/aura/internal/config"
 )
 
+func TestReasoningContentModels(t *testing.T) {
+	t.Parallel()
+
+	p := config.Provider{Type: "anthropic", ReasoningContentModels: []string{"local/*"}}
+	if err := p.ApplyDefaults(); err == nil {
+		t.Fatal("accepted Chat Completions replay on a non-OpenAI provider")
+	}
+}
+
 func TestProviderWireAPI(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

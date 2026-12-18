@@ -84,6 +84,8 @@ type Provider struct {
 	Headers map[string]string `yaml:"headers"`
 	// API selects the wire API for type openai. Empty retains SDK model detection.
 	API string `yaml:"api" validate:"omitempty,oneof=responses chat_completions"`
+	// ReasoningContentModels selects Chat Completions with reasoning_content replay by model glob.
+	ReasoningContentModels []string `yaml:"reasoning_content_models" validate:"dive,required"`
 	// Models controls which models appear in visual listings.
 	Models ModelFilter `yaml:"models"`
 	// KeepAlive controls how long models stay loaded in VRAM after a request (Ollama only).
@@ -115,6 +117,9 @@ func (p *Provider) ApplyDefaults() error {
 	}
 	if p.API != "" && p.Type != "openai" {
 		return fmt.Errorf("api is only supported for provider type openai, got %q", p.Type)
+	}
+	if len(p.ReasoningContentModels) > 0 && p.Type != "openai" {
+		return fmt.Errorf("reasoning_content_models is only supported for provider type openai, got %q", p.Type)
 	}
 	if p.Timeout == "" {
 		p.Timeout = "5m"

@@ -86,7 +86,7 @@ the default model, optional local services, toolchain dependencies and recommend
 | Ollama     | Local models, embedding, thinking, vision                |
 | LlamaCPP   | Local llama.cpp server; also used for whisper and kokoro |
 | OpenRouter | Cloud models, token auth                                 |
-| OpenAI     | Any /v1/responses endpoint                               |
+| OpenAI     | Responses and Chat Completions, including mixed gateways |
 | Anthropic  | Claude models, thinking, vision                          |
 | Google     | Gemini models, thinking, vision, embeddings              |
 | Copilot    | GitHub Copilot subscription                              |

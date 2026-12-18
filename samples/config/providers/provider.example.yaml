@@ -48,6 +48,9 @@ openai:
   # Explicit wire API; do not depend on the SDK recognizing new model names.
   # Values: responses, chat_completions. Omitted: SDK model-name detection.
   api: responses
+  # For gateways, use Chat Completions with reasoning_content replay on matching model IDs.
+  # reasoning_content_models:
+  #   - local/*
   token: ${OPENAI_API_KEY}
   timeout: 3m
 

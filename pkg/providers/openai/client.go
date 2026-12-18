@@ -12,6 +12,7 @@ import (
 	"github.com/idelchi/aura/internal/debug"
 	"github.com/idelchi/aura/pkg/llm/request"
 	"github.com/idelchi/aura/pkg/providers/transport"
+	"github.com/idelchi/aura/pkg/wildcard"
 
 	"charm.land/fantasy"
 	fantasyopenai "charm.land/fantasy/providers/openai"
@@ -32,7 +33,7 @@ const defaultBaseURL = "https://api.openai.com/v1"
 
 // New creates an OpenAI-compatible client for the given base URL, token, and response timeout.
 // If baseURL is empty, defaults to the OpenAI API.
-func New(baseURL, token string, timeout time.Duration, headers map[string]string, api string) *Client {
+func New(baseURL, token string, timeout time.Duration, headers map[string]string, api string, reasoningContentModels ...string) *Client {
 	if baseURL == "" {
 		baseURL = defaultBaseURL
 	}
@@ -59,22 +60,30 @@ func New(baseURL, token string, timeout time.Duration, headers map[string]string
 		sdkOpts = append(sdkOpts, option.WithHeader(name, value))
 	}
 
-	// Fantasy provider for Chat (streaming via Responses API).
+	// Use the same route for Fantasy, provider options and structured output.
+	responsesAPI := func(model string) bool {
+		if wildcard.MatchAny(model, reasoningContentModels...) {
+			return false
+		}
+		if api != "" {
+			return api == "responses"
+		}
+		return fantasyopenai.IsResponsesModel(model)
+	}
 	fpOpts := []fantasyopenai.Option{
 		fantasyopenai.WithHTTPClient(httpClient),
 		fantasyopenai.WithBaseURL(baseURL),
 		fantasyopenai.WithUseResponsesAPI(),
+		fantasyopenai.WithResponsesAPIFunc(responsesAPI),
 		fantasyopenai.WithHeaders(headers),
-		fantasyopenai.WithLanguageModelOptions(fantasyopenai.WithLanguageModelStreamExtraFunc(streamReasoning)),
+		fantasyopenai.WithLanguageModelOptions(
+			fantasyopenai.WithLanguageModelStreamExtraFunc(streamReasoning),
+			fantasyopenai.WithLanguageModelToPromptFunc(reasoningPrompt(reasoningContentModels)),
+		),
 	}
 
 	if token != "" {
 		fpOpts = append(fpOpts, fantasyopenai.WithAPIKey(token))
-	}
-	responsesAPI := fantasyopenai.IsResponsesModel
-	if api != "" {
-		responsesAPI = func(string) bool { return api == "responses" }
-		fpOpts = append(fpOpts, fantasyopenai.WithResponsesAPIFunc(responsesAPI))
 	}
 
 	fp, err := fantasyopenai.New(fpOpts...)
