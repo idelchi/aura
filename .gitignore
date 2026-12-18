@@ -1,4 +1,5 @@
 /.resources/
+/challenges/
 vendor/
 /dist/
 *.env
