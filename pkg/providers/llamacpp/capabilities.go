@@ -14,11 +14,6 @@ func WithCapabilities(m model.Model, info ShowResponse) model.Model {
 	if supported := info.Modalities.Vision; supported != nil {
 		m.SetCapability(capabilities.Vision, *supported)
 	}
-	if supported := info.ChatTemplateCaps.SupportsReasoningEffort; supported != nil {
-		m.SetCapability(capabilities.ThinkingLevels, *supported)
-		if *supported {
-			m.SetCapability(capabilities.Thinking, true)
-		}
-	}
+	m.SetReasoningEfforts(info.ChatTemplateCaps.SupportsReasoningEffort, info.ChatTemplateCaps.ReasoningEffortLevels)
 	return m
 }

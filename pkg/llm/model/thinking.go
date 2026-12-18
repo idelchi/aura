@@ -9,6 +9,28 @@ import (
 	"github.com/idelchi/aura/pkg/providers/capabilities"
 )
 
+// SetReasoningEfforts records advertised levels. A model without effort control
+// can still support turning thinking on and off.
+func (m *Model) SetReasoningEfforts(supported *bool, levels []string) {
+	if supported == nil && len(levels) == 0 {
+		return
+	}
+
+	m.ReasoningEfforts = nil
+	if supported != nil && !*supported {
+		m.SetCapability(capabilities.ThinkingLevels, false)
+		return
+	}
+
+	m.SetCapability(capabilities.Thinking, true)
+	m.SetCapability(capabilities.ThinkingLevels, true)
+	for _, level := range levels {
+		if effort, ok := thinking.ParseEffort(level); ok {
+			m.ReasoningEfforts = append(m.ReasoningEfforts, effort)
+		}
+	}
+}
+
 // NormalizeThinking validates known model restrictions, leaving unknown capabilities
 // to the provider. On model switches, coerce replaces incompatible settings with
 // off or on; settings are preserved when capability metadata is unavailable.

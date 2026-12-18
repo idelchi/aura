@@ -26,7 +26,7 @@ func TestPartialCatalogDoesNotRejectThinking(t *testing.T) {
 
 func TestExplicitRestrictionIsAuthoritative(t *testing.T) {
 	t.Parallel()
-	m, err := Decode([]byte(`{"id":"private/model","capabilities":{"reasoning":false}}`))
+	m, err := Decode([]byte(`{"id":"private/model","capabilities":{"thinking":{"supported":false}}}`))
 	if err != nil {
 		t.Fatal(err)
 	}

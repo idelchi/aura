@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/idelchi/aura/pkg/llm/model"
 	"github.com/idelchi/aura/pkg/llm/request"
 	"github.com/idelchi/aura/pkg/llm/thinking"
 	"github.com/idelchi/aura/pkg/providers/capabilities"
@@ -88,5 +90,61 @@ func TestNativeRoutesAndPartialMetadata(t *testing.T) {
 	}
 	if err := c.LoadModel(t.Context(), name); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestReasoningMetadata(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/models":
+			_, _ = fmt.Fprint(w, `{"data":[
+                {"id":"cold"},
+                {"id":"coding","capabilities":{
+                    "function_calling":true,"vision":false,
+                    "thinking":{"supported":true,"types":{"disabled":{"supported":true}}},
+                    "effort":{"supported":true,"medium":{"supported":false},"high":{"supported":true}}},
+                    "reasoning":{"supported_efforts":["low","high","xhigh"]},
+                    "supported_parameters":["tools","reasoning","reasoning_effort"]},
+                {"id":"basic","capabilities":{"thinking":{"supported":false},"effort":{"supported":false}}}
+            ]}`)
+		case "/upstream/coding/props":
+			_, _ = fmt.Fprint(w, `{"chat_template_caps":{"supports_reasoning_effort":true,
+                "reasoning_effort_levels":["low","high","xhigh"],"reasoning_effort_rejected":["medium"]}}`)
+		default:
+			t.Errorf("unexpected route: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	c := llamaswap.New(server.URL, "", time.Second)
+	models, err := c.Models(t.Context())
+	if err != nil || len(models) != 3 {
+		t.Fatalf("catalog = %v, %v", models, err)
+	}
+	if models[0].Knows(capabilities.Thinking) || !models[2].Knows(capabilities.Thinking) || models[2].Capabilities.Thinking() {
+		t.Fatal("unknown and explicitly disabled thinking must remain distinct")
+	}
+	if !models[1].Capabilities.Tools() || !models[1].Knows(capabilities.Vision) || models[1].Capabilities.Vision() {
+		t.Fatal("lost boolean tool or vision metadata")
+	}
+	loaded, err := c.Model(t.Context(), "coding")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []model.Model{models[1], loaded} {
+		if !m.Capabilities.Thinking() || !m.Capabilities.ThinkingLevels() ||
+			!slices.Equal(m.ReasoningEfforts, []thinking.Effort{thinking.Low, thinking.High, thinking.XHigh}) {
+			t.Fatalf("reasoning metadata = %+v", m)
+		}
+		if _, err := m.NormalizeThinking(thinking.NewValue("medium"), false); err == nil {
+			t.Fatal("accepted unadvertised effort")
+		}
+		if _, err := m.NormalizeThinking(thinking.NewValue("high"), false); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

@@ -26,8 +26,9 @@ type GenerationSettings struct {
 
 // TemplateCaps contains chat template capability flags.
 type TemplateCaps struct {
-	SupportsReasoningEffort *bool `json:"supports_reasoning_effort"`
-	SupportsToolCalls       *bool `json:"supports_tool_calls"`
+	SupportsReasoningEffort *bool    `json:"supports_reasoning_effort"`
+	ReasoningEffortLevels   []string `json:"reasoning_effort_levels"`
+	SupportsToolCalls       *bool    `json:"supports_tool_calls"`
 }
 
 // Show fetches model properties from the /props endpoint.
