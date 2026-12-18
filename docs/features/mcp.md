@@ -68,6 +68,9 @@ confined locally.
 
 - Text content of a result is returned to the model. A result with `isError: true` is a tool error: the call is
   recorded as failed, with the content as the error message.
+- MCP `image` parts reach multimodal agents in result order, with the same resizing, quality and context budget as
+  [Vision]({{ site.baseurl }}/features/tools#vision). Text-only agents and failed calls keep the text with omission
+  markers. Aura skips malformed images and images above 16 MiB encoded file size or 33,554,432 pixels.
 - When a run is cancelled while a tool call is in flight, Aura sends `notifications/cancelled` for that request so
   the server can stop its work; the call is recorded as failed and the session stays usable.
 - Each server's stderr is drained continuously (and logged with `--debug`), so a server that logs heavily never

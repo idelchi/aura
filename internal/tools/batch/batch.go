@@ -138,14 +138,17 @@ func (t *Tool) Execute(ctx context.Context, params map[string]any) (string, erro
 		}
 	}
 
-	images := tool.ImageOutput(ctx)
+	sink := tool.ImageOutput(ctx)
+	images := sink.Images
 	run := func(i int) {
 		call := input.Calls[i]
 		r := &results[i]
 		r.Name = call.Name
 		child := ctx
 		if images != nil {
-			child = tool.WithImageOutput(ctx, &r.Images)
+			out := sink
+			out.Images = &r.Images
+			child = tool.WithImageOutput(ctx, out)
 		}
 		output, err := t.Run(child, call.Name, call.Arguments)
 		if err != nil {

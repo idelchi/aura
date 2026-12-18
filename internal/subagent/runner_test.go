@@ -763,13 +763,13 @@ func TestSubagentImageIsolation(t *testing.T) {
 		r := newRunner(p, tool.Tools{&fakeTool{name: "screen"}})
 		r.Vision = vision.Route{Native: native}
 		r.ExecuteOverride = func(ctx context.Context, _ tool.Tool, _ map[string]any) (string, error) {
-			if out := tool.ImageOutput(ctx); out != nil {
+			if out := tool.ImageOutput(ctx).Images; out != nil {
 				*out = append(*out, message.Image{Data: []byte("child")})
 			}
 			return "screen", nil
 		}
 		var parent message.Images
-		if _, err := r.Run(tool.WithImageOutput(t.Context(), &parent), "inspect"); err != nil {
+		if _, err := r.Run(tool.WithImageOutput(t.Context(), tool.ImageSink{Images: &parent}), "inspect"); err != nil {
 			t.Fatal(err)
 		}
 		history := p.requests[1].Messages

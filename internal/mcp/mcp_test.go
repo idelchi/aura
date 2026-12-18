@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	mcplib "github.com/mark3labs/mcp-go/mcp"
+
+	"github.com/idelchi/aura/pkg/llm/tool"
 )
 
 func TestServerIsEnabled(t *testing.T) {
@@ -43,7 +45,7 @@ func TestFormatResultText(t *testing.T) {
 		mcplib.TextContent{Text: "hello"},
 	}
 
-	got := formatResult(content)
+	got := formatResult(content, tool.ImageSink{})
 	if got != "hello" {
 		t.Errorf("formatResult() = %q, want %q", got, "hello")
 	}
@@ -58,7 +60,7 @@ func TestFormatResultMultiple(t *testing.T) {
 		mcplib.TextContent{Text: "line three"},
 	}
 
-	got := formatResult(content)
+	got := formatResult(content, tool.ImageSink{})
 	want := "line one\nline two\nline three"
 
 	if got != want {

@@ -39,15 +39,22 @@ func SDKContextFromContext(ctx context.Context) any {
 
 type imageOutputKey struct{}
 
-// WithImageOutput gives one invocation a destination for image parts alongside
-// its text result. Concurrent calls must each own their destination.
-func WithImageOutput(ctx context.Context, out *message.Images) context.Context {
+// ImageSink collects native images at the calling agent's preferred resolution.
+// Each concurrent invocation owns its destination. A nil destination is text-only.
+type ImageSink struct {
+	Images    *message.Images
+	Dimension int
+	Quality   int
+}
+
+// WithImageOutput binds the image destination for one invocation.
+func WithImageOutput(ctx context.Context, out ImageSink) context.Context {
 	return context.WithValue(ctx, imageOutputKey{}, out)
 }
 
-// ImageOutput returns nil for text-only callers.
-func ImageOutput(ctx context.Context) *message.Images {
-	out, _ := ctx.Value(imageOutputKey{}).(*message.Images)
+// ImageOutput returns the image destination for this invocation.
+func ImageOutput(ctx context.Context) ImageSink {
+	out, _ := ctx.Value(imageOutputKey{}).(ImageSink)
 	return out
 }
 

@@ -45,6 +45,18 @@ func serveTestServer() {
 		return mcplib.NewToolResultText(fmt.Sprintf(format, args...))
 	}
 
+	s.AddTool(mcplib.NewTool("screen", mcplib.WithBoolean("fail")), func(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
+		return &mcplib.CallToolResult{
+			IsError: req.GetBool("fail", false),
+			Content: []mcplib.Content{
+				mcplib.NewTextContent("first"),
+				screen(20, 10),
+				mcplib.NewTextContent("second"),
+				screen(10, 30),
+			},
+		}, nil
+	})
+
 	s.AddTool(mcplib.NewTool("write", mcplib.WithString("path")), func(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 		if err := os.WriteFile(req.GetString("path", ""), []byte("written"), 0o600); err != nil {
 			return mcplib.NewToolResultError(err.Error()), nil

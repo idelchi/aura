@@ -8,7 +8,9 @@ import (
 	"image/jpeg"
 	_ "image/png"
 
+	_ "golang.org/x/image/bmp"
 	"golang.org/x/image/draw"
+	_ "golang.org/x/image/webp"
 
 	"github.com/idelchi/godyl/pkg/path/file"
 )

@@ -40,5 +40,7 @@ func (r Route) Capture(ctx context.Context, out *message.Images) context.Context
 	if !r.Native {
 		out = nil
 	}
-	return tool.WithImageOutput(ctx, out)
+	return tool.WithImageOutput(ctx, tool.ImageSink{
+		Images: out, Dimension: r.Settings.Dimension, Quality: r.Settings.Quality,
+	})
 }

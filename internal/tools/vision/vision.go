@@ -50,7 +50,7 @@ func New(cfg config.Config, paths config.Paths, rt *config.Runtime) *Tool {
 					For comparisons, call once per image in the same turn. Use crop to inspect small details before resizing.
 				`),
 			Usage: heredoc.Doc(`
-					Provide a PNG, JPG, GIF or PDF path. For an independent review, set delegate and give a self-contained instruction.
+					Provide a PNG, JPG, GIF, WebP, BMP or PDF path. For an independent review, set delegate and give a self-contained instruction.
 				`),
 			Examples: heredoc.Doc(`
 					{"path": "screenshot.png"}
@@ -112,7 +112,7 @@ func (t *Tool) Execute(ctx context.Context, args map[string]any) (string, error)
 		settings = t.Cfg.Features.Vision
 	}
 
-	out := tool.ImageOutput(ctx)
+	out := tool.ImageOutput(ctx).Images
 	direct := out != nil && !params.Delegate
 	if !direct && settings.Agent == "" {
 		return "", errors.New("a separate review requires vision.agent")

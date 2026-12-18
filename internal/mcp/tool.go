@@ -95,7 +95,11 @@ func (t *Tool) Execute(ctx context.Context, args map[string]any) (string, error)
 		return "", fmt.Errorf("mcp tool call: %w", err)
 	}
 
-	output := formatResult(result.Content)
+	sink := tool.ImageOutput(ctx)
+	if result.IsError {
+		sink.Images = nil
+	}
+	output := formatResult(result.Content, sink)
 
 	// A tool-level failure is an error result, not a successful call with error text.
 	if result.IsError {
@@ -131,7 +135,7 @@ func (t *Tool) cancel(id mcplib.RequestId, cause error) {
 	}
 }
 
-func formatResult(content []mcplib.Content) string {
+func formatResult(content []mcplib.Content, sink tool.ImageSink) string {
 	var parts []string
 
 	for _, c := range content {
@@ -140,6 +144,10 @@ func formatResult(content []mcplib.Content) string {
 			parts = append(parts, v.Text)
 		case *mcplib.TextContent:
 			parts = append(parts, v.Text)
+		case mcplib.ImageContent:
+			parts = append(parts, attachImage(v, sink))
+		case *mcplib.ImageContent:
+			parts = append(parts, attachImage(*v, sink))
 		default:
 			if b, err := json.Marshal(v); err == nil {
 				parts = append(parts, string(b))
