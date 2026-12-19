@@ -9,6 +9,7 @@ import (
 
 	"github.com/idelchi/aura/internal/config"
 	"github.com/idelchi/aura/internal/hooks"
+	"github.com/idelchi/aura/internal/session"
 	"github.com/idelchi/aura/internal/subagent"
 	"github.com/idelchi/aura/internal/tools/filetime"
 	"github.com/idelchi/aura/internal/tools/vision"
@@ -830,5 +831,27 @@ func TestSubagentPolicies(t *testing.T) {
 				t.Fatalf("unexpected policy outcome: executed=%v, result=%s", probe.executed, msgs[len(msgs)-1].Content)
 			}
 		})
+	}
+}
+
+func TestConversation(t *testing.T) {
+	var child session.Delegation
+	provider := &fakeProvider{responses: []message.Message{textMsg("first"), textMsg("second")}}
+	for _, prompt := range []string{"original", "refreshed"} {
+		r := newRunner(provider, nil)
+		r.Prompt = prompt
+		r.Conversation = &child
+		if _, err := r.Run(t.Context(), "check"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := provider.requests[1].Messages
+	if len(got) != 4 || got[0].Content != "refreshed" || got[2].Content != "first" || got[3].Content != "check" {
+		t.Fatalf("resumed request: %v", got)
+	}
+	r := newRunner(provider, nil)
+	r.Conversation = &child
+	if result, err := r.Run(t.Context(), "again"); err == nil || result.Text != "" {
+		t.Fatalf("replayed a stale answer: %+v, %v", result, err)
 	}
 }

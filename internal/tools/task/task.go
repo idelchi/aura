@@ -1,4 +1,4 @@
-// Package task provides a tool that lets the LLM spawn one-shot subagent runs
+// Package task provides a tool that lets the LLM delegate to isolated subagents
 // for complex or parallelizable subtasks.
 package task
 
@@ -20,13 +20,14 @@ import (
 type Inputs struct {
 	Description string `json:"description"     jsonschema:"required,description=Short summary of the task (3-5 words)"`
 	Prompt      string `json:"prompt"          jsonschema:"required,description=Full task description for the subagent"`
-	Agent       string `json:"agent,omitempty" jsonschema:"description=Agent type to use (omit for default)"`
+	Session     string `json:"session,omitempty" jsonschema:"description=Optional name to reuse this subagent conversation within your session. Omit for a fresh conversation."`
+	Agent       string `json:"agent,omitempty" jsonschema:"description=Agent role (omit to resume the saved role or use the default)"`
 }
 
 // RunFunc is the callback that spawns a subagent run.
 // The caller (wiring layer) provides this — it resolves the agent name to a Runner
 // and calls Runner.Run.
-type RunFunc func(ctx context.Context, agent, prompt string) (subagent.Result, error)
+type RunFunc func(ctx context.Context, agent, prompt, session string) (subagent.Result, error)
 
 // AgentInfo describes an available subagent type for the tool description.
 type AgentInfo struct {
@@ -51,6 +52,7 @@ func New(agents []AgentInfo) *Tool {
 		Text: tool.Text{
 			Usage: heredoc.Doc(`
 					Give the subagent a self-contained question, relevant paths and the result you need.
+					Reuse a session name for follow-ups with the same role. Use different names for parallel work.
 					It cannot see your conversation. Choose an available role suited to the work or omit agent for the default.
 				`),
 			Examples: `{"description": "Find auth handlers", "prompt": "Find all HTTP handler functions related to authentication. List file paths and function names."}`,
@@ -93,7 +95,7 @@ func (t *Tool) Execute(ctx context.Context, args map[string]any) (string, error)
 		return "", errors.New("task tool not configured: Run callback is nil")
 	}
 
-	result, err := t.Run(ctx, params.Agent, params.Prompt)
+	result, err := t.Run(ctx, params.Agent, params.Prompt, params.Session)
 	if err != nil {
 		if result.Text != "" {
 			return FormatResult(params.Agent, result) + "\n\n[interrupted: " + err.Error() + "]", nil

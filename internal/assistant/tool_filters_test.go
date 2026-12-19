@@ -10,6 +10,7 @@ import (
 
 	"github.com/idelchi/aura/internal/config"
 	"github.com/idelchi/aura/internal/injector"
+	"github.com/idelchi/aura/internal/session"
 	"github.com/idelchi/aura/internal/slash/commands"
 	"github.com/idelchi/aura/pkg/llm/message"
 	"github.com/idelchi/aura/pkg/llm/model"
@@ -97,7 +98,7 @@ func TestToolFilterHookLifecycle(t *testing.T) {
 			for name, execute := range map[string]func() error{
 				"batch": func() error { _, err := a.ExecuteSubTool(t.Context(), "SelectionProbe", nil); return err },
 				"delegate": func() error {
-					_, err := a.subagentExecuteOverride(config.Features{})(t.Context(), probe, nil)
+					_, err := a.subagentExecuteOverride(config.Features{}, &session.Delegation{})(t.Context(), probe, nil)
 					return err
 				},
 				"sandbox": func() error {

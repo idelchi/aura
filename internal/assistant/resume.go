@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/idelchi/aura/internal/agent"
 	"github.com/idelchi/aura/internal/session"
 	"github.com/idelchi/aura/internal/stats"
 	"github.com/idelchi/aura/internal/ui"
@@ -13,19 +14,29 @@ import (
 	"github.com/idelchi/aura/pkg/llm/thinking"
 )
 
-// ResumeSession restores the assistant state from a saved session.
+// ResumeInitialSession applies task defaults and explicit startup flags to the first session.
+func (a *Assistant) ResumeInitialSession(ctx context.Context, sess *session.Session) error {
+	return a.resumeSession(ctx, sess, a.invocationOverrides)
+}
+
+// ResumeSession switches conversations. The target owns its agent, mode, model and thinking settings.
+func (a *Assistant) ResumeSession(ctx context.Context, sess *session.Session) error {
+	return a.resumeSession(ctx, sess, agent.Overrides{Vars: a.invocationOverrides.Vars})
+}
+
+// resumeSession restores the assistant state from a saved session.
 //
 // Session-scoped state (conversation, file reads, loaded tools, todos, approvals, usage,
 // stats and tool budgets) is reset first, so nothing leaks from a previously active
 // session. Every part of the stored state must restore: any failure is returned, and the
 // assistant is then reset to a fresh, detached session so the half-restored state can
 // never be saved over the stored one.
-func (a *Assistant) ResumeSession(ctx context.Context, sess *session.Session) error {
+func (a *Assistant) resumeSession(ctx context.Context, sess *session.Session, overrides agent.Overrides) error {
 	if err := a.resetSession(ctx); err != nil {
 		return err
 	}
 
-	if err := a.restoreSession(ctx, sess); err != nil {
+	if err := a.restoreSession(ctx, sess, overrides); err != nil {
 		if a.session.manager != nil {
 			a.session.manager.Fork()
 		}
@@ -37,7 +48,7 @@ func (a *Assistant) ResumeSession(ctx context.Context, sess *session.Session) er
 }
 
 // restoreSession applies the stored state of sess on top of a reset assistant.
-func (a *Assistant) restoreSession(ctx context.Context, sess *session.Session) error {
+func (a *Assistant) restoreSession(ctx context.Context, sess *session.Session, overrides agent.Overrides) error {
 	var errs []error
 
 	fail := func(format string, args ...any) {
@@ -45,12 +56,13 @@ func (a *Assistant) restoreSession(ctx context.Context, sess *session.Session) e
 	}
 
 	a.session.callLimits.Restore(sess.Meta.ToolCallUsage)
+	a.session.delegations.restore(sess.Meta.Delegations)
 
-	if a.invocationOverrides.Agent != nil {
+	if overrides.Agent != nil {
 		// An invocation agent selection replaces the stored agent entirely.
 		// Preserve invocation model/provider settings during initial restoration.
 		// No session mode/think/model restoration needed.
-		if err := a.switchAgent(*a.invocationOverrides.Agent, "resume", a.invocationOverrides); err != nil {
+		if err := a.switchAgent(*overrides.Agent, "resume", overrides); err != nil {
 			fail("applying invocation agent selection: %w", err)
 		}
 	} else {
@@ -58,7 +70,7 @@ func (a *Assistant) restoreSession(ctx context.Context, sess *session.Session) e
 
 		// Restore agent
 		if sess.Meta.Agent != "" {
-			if err := a.SwitchAgent(sess.Meta.Agent, "resume"); err != nil {
+			if err := a.switchAgent(sess.Meta.Agent, "resume", overrides); err != nil {
 				fail("restoring agent %q: %w", sess.Meta.Agent, err)
 			}
 		}
@@ -78,7 +90,7 @@ func (a *Assistant) restoreSession(ctx context.Context, sess *session.Session) e
 		}
 
 		// Restore model/provider — skip if CLI will override (avoids redundant LoadModel)
-		hasModelOverride := a.invocationOverrides.Model != nil || a.invocationOverrides.Provider != nil
+		hasModelOverride := overrides.Model != nil || overrides.Provider != nil
 		if sess.Meta.Model != "" && sess.Meta.Provider != "" && !hasModelOverride {
 			r := a.resolved.config
 			if sess.Meta.Model != r.Model || sess.Meta.Provider != r.Provider {
@@ -90,19 +102,19 @@ func (a *Assistant) restoreSession(ctx context.Context, sess *session.Session) e
 
 		// Apply CLI overrides on top of restored session state.
 		// Priority: CLI > Session > Agent config.
-		if a.invocationOverrides.Mode != nil {
-			if err := a.SwitchMode(*a.invocationOverrides.Mode); err != nil {
+		if overrides.Mode != nil {
+			if err := a.SwitchMode(*overrides.Mode); err != nil {
 				fail("applying --mode override: %w", err)
 			}
 		}
 
-		if a.invocationOverrides.Think != nil {
-			if err := a.SetThink(*a.invocationOverrides.Think); err != nil {
+		if overrides.Think != nil {
+			if err := a.SetThink(*overrides.Think); err != nil {
 				fail("applying --think override: %w", err)
 			}
 		}
 
-		if a.invocationOverrides.Provider != nil || a.invocationOverrides.Model != nil {
+		if overrides.Provider != nil || overrides.Model != nil {
 			// Compose from session baseline + CLI overrides.
 			provider := sess.Meta.Provider
 			if provider == "" {
@@ -114,12 +126,12 @@ func (a *Assistant) restoreSession(ctx context.Context, sess *session.Session) e
 				modelName = a.resolved.config.Model
 			}
 
-			if a.invocationOverrides.Provider != nil {
-				provider = *a.invocationOverrides.Provider
+			if overrides.Provider != nil {
+				provider = *overrides.Provider
 			}
 
-			if a.invocationOverrides.Model != nil {
-				modelName = *a.invocationOverrides.Model
+			if overrides.Model != nil {
+				modelName = *overrides.Model
 			}
 
 			if err := a.SwitchModel(ctx, provider, modelName); err != nil {
@@ -212,6 +224,7 @@ func (a *Assistant) resetSession(ctx context.Context) error {
 	a.builder.UpdateSystemPrompt(ctx, a.SystemPrompt())
 	a.ResetTokens()
 	a.ResetToolCalls()
+	a.session.delegations.restore(nil)
 	a.tracker.Forget()
 	a.tools.todo.SetSummary("")
 	a.tools.todo.Replace(nil)

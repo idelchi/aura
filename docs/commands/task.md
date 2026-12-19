@@ -147,6 +147,8 @@ Runtime variables:
 | `.Workdir`   | All          | Effective working directory        |
 | `.LaunchDir` | All          | Directory where aura was invoked   |
 | `.Date`      | All          | Trigger time (filesystem-friendly) |
+| `.Response.Content` | Runtime | Final text of the most recent model turn |
+| `.Response.Agent` | Runtime | Agent that produced that text |
 | `.Item`      | Foreach only | Current line content               |
 | `.Index`     | Foreach only | Zero-based iteration index         |
 | `.Total`     | Foreach only | Total number of items              |
@@ -224,6 +226,52 @@ The functions are also available in prompt templates and Bash rewrites. Go calle
 ## Session Continuity
 
 Tasks with a `session:` field resume a named session before executing and auto-save after; the first run creates it. Without `session:`, each run starts fresh and is auto-saved under a new ID once a prompt is accepted. See [Auto-Save]({{ site.baseurl }}/features/sessions#auto-save).
+
+### Handing work between sessions
+
+Task and CLI selections apply at startup. A later `/resume` restores the target's own agent, mode, model and
+reasoning settings. Task-wide tool filters still apply across sessions.
+
+`.Response` holds the accepted answer after response hooks. It survives commands such as `/resume` and `/export` and
+clears when the next model turn, task, loop item or retry begins. It excludes reasoning, intermediate tool calls and
+the resumed session's previous answers. Prefix interpolated text with your own instructions to keep the answer from
+becoming a command. Use `shellQuote` for shell arguments.
+
+For example, run `build` first. Then `review` can request up to three revisions, reusing both conversations.
+The reviewer and worker are ordinary agents. The task controls when each speaks.
+
+{% raw %}
+
+```yaml
+build:
+  agent: worker
+  session: work
+  commands:
+    - Build and test the project.
+
+review:
+  agent: reviewer
+  session: checks
+  foreach:
+    shell: printf '%s\n' 1 2 3
+  commands:
+    - '$[[ if ne .Index "0" ]]/resume checks$[[ end ]]'
+    - Review the project. Reply PASS alone or give findings beginning with REVISE.
+    - |
+      $[[ if eq (trim .Response.Content) "PASS" -]]
+        /break
+      $[[- else if not (hasPrefix "REVISE" .Response.Content) -]]
+        $[[ fail "No usable review" ]]
+      $[[- end ]]
+    - /resume work
+    - |
+      Verify these findings from $[[ .Response.Agent ]] and fix the issues you confirm.
+      $[[ .Response.Content ]]
+```
+
+{% endraw %}
+
+For follow-ups that the model itself decides to delegate, use a named [Task conversation](../features/tools#task).
 
 ## Tool Filtering
 
@@ -381,7 +429,10 @@ A child task's `foreach` block replaces the entire inherited block. Omit it to i
 source and options. When overriding it, repeat any options you want to keep, such as
 `continue_on_error: true`; a new `file` source does not retain an inherited `shell` source.
 
-`finally:` runs once after all iterations through the assistant.
+A command that renders to whitespace is skipped. In a foreach item, `/continue` skips the rest of that item and
+`/break` ends the loop successfully. Both must be standalone commands. The current item counts as completed and
+any remaining items after `/break` count as unprocessed. `finally:` runs once after the loop, including a break.
+`/exit` ends the task and skips `finally:`. Use `post:` for unconditional cleanup.
 
 ## Concurrency
 

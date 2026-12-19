@@ -609,7 +609,7 @@ func resumeSession(ctx context.Context, flags Flags, asst *assistant.Assistant, 
 			return fmt.Errorf("resuming session: %w", err)
 		}
 
-		if err := asst.ResumeSession(ctx, sess); err != nil {
+		if err := asst.ResumeInitialSession(ctx, sess); err != nil {
 			return fmt.Errorf("%w %s: %w", ErrResume, sess.ShortDisplay(), err)
 		}
 	}

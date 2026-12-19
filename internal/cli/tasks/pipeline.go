@@ -234,6 +234,14 @@ func expandCommand(cmd string, vars any) (string, error) {
 	return string(result), nil
 }
 
+type flow int
+
+const (
+	proceed flow = iota
+	breakLoop
+	exitTask
+)
+
 // runCommands executes a list of commands through the assistant, flushing events between each.
 func runCommands(
 	w io.Writer,
@@ -245,44 +253,59 @@ func runCommands(
 	verbose bool,
 	vars map[string]string,
 	extraEnv map[string]string,
-	metrics ...*task.Metrics,
-) error {
+	metrics *task.Metrics,
+) (flow, error) {
 	for i, cmd := range commands {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return proceed, ctx.Err()
 		}
 		cmd, err := expandCommand(cmd, runtimeData(asst, t, vars))
 		if err != nil {
-			return fmt.Errorf("task %q command %d: expanding template: %w", t.Name, i+1, err)
+			return proceed, fmt.Errorf("task %q command %d: expanding template: %w", t.Name, i+1, err)
 		}
 
 		if verbose {
 			fmt.Fprintf(w, "[task:%s] [%d/%d] %s\n", t.Name, i+1, len(commands), cmd)
 		}
 
-		// Shell command: strip "!" prefix and run via execShell instead of the LLM.
 		trimmed := strings.TrimSpace(cmd)
+		switch trimmed {
+		case "":
+			continue
+		case "/break", "/continue":
+			if t.ForEach == nil || metrics == nil {
+				return proceed, fmt.Errorf("task %q: %s requires a foreach item", t.Name, trimmed)
+			}
+			if trimmed == "/break" {
+				return breakLoop, nil
+			}
+			return proceed, nil
+		}
+
+		// Shell commands run outside the assistant.
 		if shell, ok := strings.CutPrefix(trimmed, "!"); ok {
 			shell = strings.TrimSpace(shell)
 			if shell == "" {
-				return fmt.Errorf("task %q command %d: empty shell command after '!'", t.Name, i+1)
+				return proceed, fmt.Errorf("task %q command %d: empty shell command after '!'", t.Name, i+1)
 			}
 
 			if err := execShell(ctx, shell, extraEnv); err != nil {
-				return fmt.Errorf("task %q command %d (%s): %w", t.Name, i+1, cmd, err)
+				return proceed, fmt.Errorf("task %q command %d (%s): %w", t.Name, i+1, cmd, err)
 			}
 
 			continue
 		}
 
-		before := asst.SessionStats().Snapshot()
-		iterationsBefore := before.Iterations
+		stats := asst.SessionStats()
+		before := stats.Snapshot()
 		inputErr := asst.ProcessInput(ctx, cmd)
-		for _, m := range metrics {
-			m.Observe(before, asst.SessionStats().Snapshot())
+		// /resume can restore a large history. Never bill its prior work to this command.
+		after := stats.Snapshot()
+		if metrics != nil {
+			metrics.Observe(before, after)
 		}
 		if err := inputErr; err != nil {
-			return fmt.Errorf("task %q command %d (%s): %w", t.Name, i+1, cmd, err)
+			return proceed, fmt.Errorf("task %q command %d (%s): %w", t.Name, i+1, cmd, err)
 		}
 
 		if ctx.Err() == nil {
@@ -298,18 +321,22 @@ func runCommands(
 			}
 		}
 
+		if asst.ExitRequested() {
+			return exitTask, nil
+		}
+
 		// A budget-exhausted turn may finish normally with one text-only response.
 		// Tasks still need to run on_max_steps; slash commands that did not run
 		// the model must not inherit the previous turn's exhausted counter.
-		if asst.SessionStats().Iterations > iterationsBefore {
+		if after.Iterations > before.Iterations {
 			steps := asst.Status().Steps
 			if steps.Max > 0 && steps.Current > steps.Max {
-				return fmt.Errorf("task %q command %d: %w (%d)", t.Name, i+1, assistant.ErrMaxSteps, steps.Max)
+				return proceed, fmt.Errorf("task %q command %d: %w (%d)", t.Name, i+1, assistant.ErrMaxSteps, steps.Max)
 			}
 		}
 	}
 
-	return nil
+	return proceed, nil
 }
 
 // runTask executes a single task's commands through an assistant.
@@ -327,6 +354,7 @@ func runTask(
 	cliWorkdir string,
 	start int,
 ) (taskErr error) {
+	asst.ClearResponse()
 	// Resume or prepare the task's named session. Names are exact: a prefix match
 	// would continue a different task's conversation.
 	if t.Session != "" {
@@ -343,7 +371,7 @@ func runTask(
 				return fmt.Errorf("task %q: resuming session %q: %w", t.Name, t.Session, err)
 			}
 
-			if err := asst.ResumeSession(ctx, sess); err != nil {
+			if err := asst.ResumeInitialSession(ctx, sess); err != nil {
 				return fmt.Errorf("task %q: resuming session %q: %w", t.Name, t.Session, err)
 			}
 		}
@@ -583,6 +611,7 @@ func runTask(
 			}
 
 			var lastErr error
+			var action flow
 			attempts := 0
 			started := time.Now()
 			metrics := task.Metrics{}
@@ -600,7 +629,8 @@ func runTask(
 				}
 
 				attempts++
-				lastErr = runCommands(w, itemCtx, asst, u, t, t.Commands, verbose, vars, taskEnv, &metrics)
+				asst.ClearResponse()
+				action, lastErr = runCommands(w, itemCtx, asst, u, t, t.Commands, verbose, vars, taskEnv, &metrics)
 				if lastErr == nil {
 					break
 				}
@@ -636,6 +666,9 @@ func runTask(
 
 				return lastErr
 			}
+			if action == breakLoop || action == exitTask {
+				break
+			}
 		}
 
 		// Determine whether to skip finally (SIGINT = skip, programmatic = run).
@@ -650,7 +683,7 @@ func runTask(
 		}
 
 		// Finally commands run once after the loop.
-		if len(t.Finally) > 0 && !skipFinally {
+		if len(t.Finally) > 0 && !skipFinally && !asst.ExitRequested() {
 			if verbose {
 				fmt.Fprintf(w, "[task:%s] finally: %d commands\n", t.Name, len(t.Finally))
 			}
@@ -675,7 +708,7 @@ func runTask(
 				finallyCancel = func() {}
 			}
 
-			err := runCommands(w, finallyCtx, asst, u, t, t.Finally, verbose, baseVars, taskEnv)
+			_, err := runCommands(w, finallyCtx, asst, u, t, t.Finally, verbose, baseVars, taskEnv, nil)
 
 			finallyCancel()
 
@@ -706,7 +739,7 @@ func runTask(
 
 		started := time.Now()
 		metrics := task.Metrics{}
-		if err := runCommands(w, ctx, asst, u, t, commands, verbose, baseVars, taskEnv, &metrics); err != nil {
+		if _, err := runCommands(w, ctx, asst, u, t, commands, verbose, baseVars, taskEnv, &metrics); err != nil {
 			recordItem(&result, t.Name, 1, err, started, metrics)
 			if errors.Is(err, assistant.ErrMaxSteps) && len(t.OnMaxSteps) > 0 {
 				if hookErr := runHooks(

@@ -1,4 +1,4 @@
-// Package subagent provides a mini tool loop for spawning one-shot subagents
+// Package subagent provides a tool loop for delegated work
 // with isolated conversation context and a restricted tool set.
 package subagent
 
@@ -14,6 +14,7 @@ import (
 	"github.com/idelchi/aura/internal/debug"
 	"github.com/idelchi/aura/internal/hooks"
 	"github.com/idelchi/aura/internal/lsp"
+	"github.com/idelchi/aura/internal/session"
 	"github.com/idelchi/aura/internal/tools"
 	"github.com/idelchi/aura/internal/tools/filetime"
 	"github.com/idelchi/aura/internal/tools/loadtools"
@@ -53,6 +54,7 @@ type Result struct {
 
 // Runner executes a mini tool loop: system prompt → user prompt → LLM ↔ tools → text response.
 type Runner struct {
+	Conversation *session.Delegation
 	// Vision holds the child model’s image routing and compression settings.
 	Vision vision.Route
 	// Provider is the LLM backend to call.
@@ -119,6 +121,14 @@ func (r *Runner) Run(ctx context.Context, prompt string) (Result, error) {
 	ctx = filetime.WithTracker(ctx, tracker)
 
 	builder := conversation.NewBuilder(r.Events, r.Prompt, systemTokens, builderEstimate)
+	if r.Conversation != nil {
+		builder.Restore(append(builder.History(), r.Conversation.Messages...))
+		defer func() {
+			// Never replay the previous system prompt. Resolve the role from current config.
+			r.Conversation.Messages = builder.History()[1:].ForSave()
+		}()
+	}
+	start := len(builder.History())
 	builder.AddUserMessage(ctx, prompt, 0)
 
 	result := Result{
@@ -136,6 +146,12 @@ func (r *Runner) Run(ctx context.Context, prompt string) (Result, error) {
 					return err
 				}
 				r.Tools.Add(t)
+				if r.Conversation != nil {
+					if r.Conversation.LoadedTools == nil {
+						r.Conversation.LoadedTools = make(map[string]bool)
+					}
+					r.Conversation.LoadedTools[name] = true
+				}
 			}
 			return nil
 		}))
@@ -154,7 +170,7 @@ func (r *Runner) Run(ctx context.Context, prompt string) (Result, error) {
 
 		resp, u, err := r.Provider.Chat(ctx, req, stream.Func(nil))
 		if err != nil {
-			result.Text = lastAssistantContent(builder.History())
+			result.Text = lastAssistantContent(builder.History()[start:])
 
 			return result, fmt.Errorf("step %d: %w", step, err)
 		}
@@ -182,7 +198,7 @@ func (r *Runner) Run(ctx context.Context, prompt string) (Result, error) {
 		}
 	}
 
-	result.Text = lastAssistantContent(builder.History())
+	result.Text = lastAssistantContent(builder.History()[start:])
 
 	note := fmt.Sprintf("[budget exhausted after %d steps]", r.MaxSteps)
 

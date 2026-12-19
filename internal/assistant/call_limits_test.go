@@ -36,7 +36,7 @@ func TestCallLimitsExecutionPaths(t *testing.T) {
 	if _, err := a.ExecuteSubTool(t.Context(), "SelectionProbe", nil); err == nil || !strings.Contains(err.Error(), "not executed") {
 		t.Fatalf("Batch bypass: %v", err)
 	}
-	delegated := a.subagentExecuteOverride(config.Features{})
+	delegated := a.subagentExecuteOverride(config.Features{}, &session.Delegation{})
 	if _, err := delegated(t.Context(), probe, nil); err == nil {
 		t.Fatal("delegation bypass")
 	}
@@ -81,10 +81,13 @@ func TestChildCallLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	execute := a.subagentExecuteOverride(config.Features{ToolExecution: config.ToolExecution{CallLimits: calllimit.Rules{"SelectionProbe": {Max: 1}}}})
+	var child session.Delegation
+	features := config.Features{ToolExecution: config.ToolExecution{CallLimits: calllimit.Rules{"SelectionProbe": {Max: 1}}}}
+	execute := a.subagentExecuteOverride(features, &child)
 	if _, err := execute(context.Background(), probe, nil); err != nil {
 		t.Fatal(err)
 	}
+	execute = a.subagentExecuteOverride(features, &child)
 	if _, err := execute(context.Background(), probe, nil); err == nil {
 		t.Fatal("child allowance bypassed")
 	}

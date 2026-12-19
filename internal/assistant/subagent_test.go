@@ -1,6 +1,7 @@
 package assistant
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"github.com/MakeNowJust/heredoc/v2"
 	"github.com/idelchi/aura/internal/config"
 	"github.com/idelchi/aura/internal/config/override"
+	"github.com/idelchi/aura/internal/session"
 	"github.com/idelchi/aura/pkg/llm/generation"
 	"github.com/idelchi/aura/pkg/llm/message"
 	"github.com/idelchi/aura/pkg/llm/request"
@@ -22,7 +24,7 @@ func TestDelegation(t *testing.T) {
 	a := selectionAssistant(t)
 	for provider, model := range map[string]string{"router": "auto/worker", "local": "small"} {
 		path := filepath.Join(t.TempDir(), "script.json")
-		data := `{"models":[{"name":"` + model + `"}],"steps":[{"content":"found"}]}`
+		data := `{"models":[{"name":"` + model + `"}],"steps":[{"content":"found"},{"content":"first"}]}`
 		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -83,7 +85,7 @@ func TestDelegation(t *testing.T) {
 	} {
 		t.Run(tc.policy+"/"+tc.requested, func(t *testing.T) {
 			a.cfg.Features.Subagent.Model = tc.policy
-			runner, err := a.subagentRunner(t.Context(), tc.requested)
+			runner, err := a.subagentRunner(t.Context(), tc.requested, &session.Delegation{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -121,19 +123,55 @@ func TestDelegation(t *testing.T) {
 			}
 		})
 	}
-	if _, err := a.subagentRunner(t.Context(), "Disabled"); err == nil || !strings.Contains(err.Error(), "not available") {
+	if _, err := a.subagentRunner(t.Context(), "Disabled", &session.Delegation{}); err == nil || !strings.Contains(err.Error(), "not available") {
 		t.Fatalf("unlisted agent: %v", err)
 	}
-	if _, err := a.subagentRunner(t.Context(), "Missing"); err == nil || !strings.Contains(err.Error(), "not found") {
+	if _, err := a.subagentRunner(t.Context(), "Missing", &session.Delegation{}); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("unknown agent: %v", err)
 	}
 	a.cfg.Features.Subagent.Model = "parent"
-	result, err := a.RunSubagent(t.Context(), "", "inspect")
+	result, err := a.RunSubagent(t.Context(), "", "inspect", "")
 	if err != nil || result.Text != "found" {
 		t.Fatalf("result: %+v (%v)", result, err)
 	}
 	if a.cfg.Agents.Get("Explore").Metadata.Model.Name != "small" || !a.rt.LoadedTools["Rg"] {
 		t.Fatal("delegation mutated shared state")
+	}
+	if len(a.SessionMeta().Delegations) != 0 {
+		t.Fatal("unnamed call created a child session")
+	}
+	// Use the role's own provider across parent reloads.
+	a.cfg.Features.Subagent.Model = "fixed"
+	a.globalFeatures.Subagent = a.cfg.Features.Subagent
+	if _, err := a.RunSubagent(t.Context(), "Explore", "look", "notes"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.RunSubagent(t.Context(), "Specialist", "read", "notes"); err == nil {
+		t.Fatal("changed child role")
+	}
+	data, err := json.Marshal(a.SessionMeta())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var meta session.Meta
+	if err := json.Unmarshal(data, &meta); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.NewSession(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.SessionMeta().Delegations) != 0 {
+		t.Fatal("child leaked into new parent")
+	}
+	if err := a.ResumeSession(t.Context(), &session.Session{Meta: meta}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.RunSubagent(t.Context(), "", "again", "notes"); err != nil {
+		t.Fatal(err)
+	}
+	history := a.SessionMeta().Delegations["notes"].Messages
+	if len(history) != 4 || history[1].Content != "found" || history[3].Content != "first" {
+		t.Fatalf("child history not restored: %v", history)
 	}
 }
 
@@ -195,5 +233,24 @@ func TestDelegationReload(t *testing.T) {
 	}
 	if a.rt.AllTools.Has("Task") {
 		t.Fatal("Task still available after removing the only role")
+	}
+}
+
+func TestParallelDelegations(t *testing.T) {
+	var children delegations
+	for _, name := range []string{"first", "other"} {
+		if _, err := children.checkout(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := children.checkout("first"); err == nil {
+		t.Fatal("concurrent writer admitted")
+	}
+	if _, err := children.checkout("../work"); err == nil {
+		t.Fatal("invalid child name admitted")
+	}
+	children.release("first", session.Delegation{Agent: "Explore"})
+	if child, err := children.checkout("first"); err != nil || child.Agent != "Explore" {
+		t.Fatalf("released child: %+v %v", child, err)
 	}
 }

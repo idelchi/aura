@@ -39,6 +39,7 @@ import (
 // loopState holds fields that are reset at the start of each processInputs() call.
 // Separating these from persistent Assistant state makes the lifecycle explicit.
 type loopState struct {
+	response           TurnResponse
 	emptyResponses     int // consecutive empty model responses in this turn
 	iteration          int
 	overflowRecoveries int // consecutive context-overflow recoveries without a successful chat
@@ -92,13 +93,14 @@ type resolvedState struct {
 
 // sessionState groups session lifecycle state.
 type sessionState struct {
-	signals    sandbox.Session
-	callLimits calllimit.Limiter // conversation-scoped tool usage, independent of retained messages
-	manager    *session.Manager
-	stats      *stats.Stats
-	usage      usage.Usage     // cumulative token usage
-	dirty      bool            // true once user input is admitted or a session is resumed; gates AutoSave
-	approvals  map[string]bool // session-scoped tool approval patterns (in-memory only)
+	delegations delegations
+	signals     sandbox.Session
+	callLimits  calllimit.Limiter // conversation-scoped tool usage, independent of retained messages
+	manager     *session.Manager
+	stats       *stats.Stats
+	usage       usage.Usage     // cumulative token usage
+	dirty       bool            // true once user input is admitted or a session is resumed; gates AutoSave
+	approvals   map[string]bool // session-scoped tool approval patterns (in-memory only)
 }
 
 // streamState groups streaming coordination state.
@@ -456,6 +458,7 @@ func (a *Assistant) SessionMeta() session.Meta {
 		Stats:            a.session.stats,
 		CumulativeUsage:  &a.session.usage,
 		ToolCallUsage:    a.session.callLimits.Snapshot(),
+		Delegations:      a.session.delegations.snapshot(),
 	}
 
 	// Only persist non-default policy (nil = use config default on resume).

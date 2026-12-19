@@ -53,6 +53,15 @@ func ValidateID(id string) error {
 	return nil
 }
 
+// Delegation is a named child conversation. Its prompt and permissions are rebuilt on every call.
+type Delegation struct {
+	Agent         string                     `json:"agent"`
+	Messages      message.Messages           `json:"messages"`
+	Todos         todo.List                  `json:"todos"`
+	LoadedTools   map[string]bool            `json:"loaded_tools,omitempty"`
+	ToolCallUsage map[string]calllimit.Usage `json:"tool_call_usage,omitempty"`
+}
+
 // Meta captures the assistant state at the time of save.
 type Meta struct {
 	Agent            string                 `json:"agent"`
@@ -68,6 +77,7 @@ type Meta struct {
 	Sandbox bool `json:"sandbox,omitempty"`
 
 	// Session-scoped state
+	Delegations      map[string]Delegation      `json:"delegations,omitempty"`
 	SessionApprovals map[string]bool            `json:"session_approvals,omitempty"`
 	Stats            *stats.Stats               `json:"stats,omitempty"`
 	CumulativeUsage  *usage.Usage               `json:"cumulative_usage,omitempty"`

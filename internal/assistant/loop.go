@@ -234,6 +234,7 @@ const (
 )
 
 func (a *Assistant) processInputs(ctx context.Context, inputs []ui.UserInput) error {
+	a.ClearResponse()
 	a.send(ui.SpinnerMessage{Text: "Preparing..."})
 
 	// Re-read all config from disk so changes made by the LLM (or the user)
@@ -533,6 +534,9 @@ func (a *Assistant) processInputs(ctx context.Context, inputs []ui.UserInput) er
 				continue
 			}
 
+			if !skipResponse {
+				a.loop.response = TurnResponse{Agent: a.agent.Name, Content: response.Content}
+			}
 			a.finalizeTurn()
 
 			return nil

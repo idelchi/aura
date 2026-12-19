@@ -1,12 +1,29 @@
 package task_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	"github.com/idelchi/aura/internal/subagent"
 	"github.com/idelchi/aura/internal/tools/task"
 )
+
+func TestNamedSession(t *testing.T) {
+	tool := task.New(nil)
+	tool.Run = func(_ context.Context, agent, prompt, name string) (subagent.Result, error) {
+		if agent != "reviewer" || prompt != "Check again." || name != "controls" {
+			t.Fatalf("unexpected delegation: %q %q %q", agent, prompt, name)
+		}
+		return subagent.Result{Text: "checked"}, nil
+	}
+	out, err := tool.Execute(t.Context(), map[string]any{
+		"description": "Check the controls", "prompt": "Check again.", "agent": "reviewer", "session": "controls",
+	})
+	if err != nil || !strings.Contains(out, "checked") {
+		t.Fatalf("Task: %s, %v", out, err)
+	}
+}
 
 func TestFormatResultBasic(t *testing.T) {
 	t.Parallel()

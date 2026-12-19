@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/idelchi/aura/internal/calllimit"
 	"github.com/idelchi/aura/internal/condition"
@@ -11,8 +12,8 @@ import (
 	"github.com/idelchi/aura/internal/debug"
 	"github.com/idelchi/aura/internal/hooks"
 	"github.com/idelchi/aura/internal/providers"
+	"github.com/idelchi/aura/internal/session"
 	"github.com/idelchi/aura/internal/subagent"
-	"github.com/idelchi/aura/internal/todo"
 	"github.com/idelchi/aura/internal/tools"
 	"github.com/idelchi/aura/internal/tools/vision"
 	"github.com/idelchi/aura/internal/ui"
@@ -21,12 +22,29 @@ import (
 	"github.com/idelchi/aura/pkg/tokens"
 )
 
-// RunSubagent spawns a one-shot subagent with isolated context and returns its result.
-func (a *Assistant) RunSubagent(ctx context.Context, agentName, prompt string) (subagent.Result, error) {
-	runner, err := a.subagentRunner(ctx, agentName)
+// RunSubagent starts a fresh delegation unless the caller names a private conversation.
+func (a *Assistant) RunSubagent(ctx context.Context, agentName, prompt, name string) (subagent.Result, error) {
+	var child session.Delegation
+	if name != "" {
+		saved, err := a.session.delegations.checkout(name)
+		if err != nil {
+			return subagent.Result{}, err
+		}
+		defer func() { a.session.delegations.release(name, child) }()
+		if saved.Agent != "" {
+			if agentName != "" && !strings.EqualFold(agentName, saved.Agent) {
+				return subagent.Result{}, fmt.Errorf("subagent session %q belongs to %q", name, saved.Agent)
+			}
+			agentName = saved.Agent
+		}
+		child = saved
+	}
+
+	runner, err := a.subagentRunner(ctx, agentName, &child)
 	if err != nil {
 		return subagent.Result{}, fmt.Errorf("resolve subagent: %w", err)
 	}
+	child.Agent = runner.Agent
 
 	result, err := runner.Run(ctx, prompt)
 	a.session.stats.RecordTokens(result.Usage)
@@ -37,7 +55,7 @@ func (a *Assistant) RunSubagent(ctx context.Context, agentName, prompt string) (
 
 // subagentRunner selects the model before constructing the provider or rendering the role.
 // A parallel Task must never mutate the caller's config, runtime or loaded tools.
-func (a *Assistant) subagentRunner(ctx context.Context, requested string) (*subagent.Runner, error) {
+func (a *Assistant) subagentRunner(ctx context.Context, requested string, child *session.Delegation) (*subagent.Runner, error) {
 	cfg := a.cfg
 	role, err := cfg.Delegate(requested, a.agent.Name, a.agent.Model)
 	if err != nil {
@@ -83,13 +101,15 @@ func (a *Assistant) subagentRunner(ctx context.Context, requested string) (*suba
 		return nil, err
 	}
 
-	rt, err := a.subagentRuntime(cfg)
+	rt, err := a.subagentRuntime(cfg, child)
 	if err != nil {
 		return nil, err
 	}
+	pending := len(child.Todos.FindPending()) > 0 || len(child.Todos.FindInProgress()) > 0
 	rt.ConditionState = &condition.State{
-		Auto: a.toggles.auto,
-		Todo: condition.TodoState{Empty: true},
+		Auto:         a.toggles.auto,
+		Todo:         condition.TodoState{Empty: child.Todos.IsEmpty(), Done: !child.Todos.IsEmpty() && !pending, Pending: pending},
+		MessageCount: len(child.Messages),
 		Model: condition.ModelState{
 			Name:          resolved.Name,
 			ParamCount:    int64(resolved.ParameterCount),
@@ -121,6 +141,7 @@ func (a *Assistant) subagentRunner(ctx context.Context, requested string) (*suba
 	req := active.Request(resolved)
 	req.ResponseFormat = role.ResponseFormat
 	return &subagent.Runner{
+		Conversation:     child,
 		Provider:         provider,
 		Tools:            eager,
 		Deferred:         deferred,
@@ -129,7 +150,7 @@ func (a *Assistant) subagentRunner(ctx context.Context, requested string) (*suba
 		Vision:           vision.Resolve(features.Vision, cfg.Agents, active, resolved),
 		MaxSteps:         maxSteps,
 		Policies:         []config.ToolPolicy{*a.resolved.toolPolicy, cfg.EffectiveToolPolicy(name, mode)},
-		ExecuteOverride:  a.subagentExecuteOverride(features),
+		ExecuteOverride:  a.subagentExecuteOverride(features, child),
 		PathChecker:      a.subagentPathChecker(features.Sandbox),
 		ResultGuard:      buildResultGuard(features, a.estimator),
 		HooksRunner:      hooksRunner,
@@ -141,19 +162,19 @@ func (a *Assistant) subagentRunner(ctx context.Context, requested string) (*suba
 	}, nil
 }
 
-// subagentRuntime uses the normal built-ins with fresh state, including a
+// subagentRuntime uses the normal built-ins with private state, including a
 // private todo list. Only tools already registered for this session can be used.
 // Parent-only callbacks (Task, Batch, Ask and Done) are never attached.
-func (a *Assistant) subagentRuntime(cfg config.Config) (*config.Runtime, error) {
+func (a *Assistant) subagentRuntime(cfg config.Config, child *session.Delegation) (*config.Runtime, error) {
 	rt := *a.rt
-	rt.LoadedTools = nil
+	rt.LoadedTools = child.LoadedTools
 	rt.OptInTools = slices.Clone(cfg.Features.ToolExecution.OptIn)
 	for _, plugin := range a.tools.plugins.Tools() {
 		if plugin.IsOptIn() {
 			rt.OptInTools = append(rt.OptInTools, plugin.Name())
 		}
 	}
-	all, err := tools.All(cfg, a.paths, &rt, todo.New(), a.events, a.tools.plugins, a.tools.lsp, a.estimator.EstimateLocal)
+	all, err := tools.All(cfg, a.paths, &rt, &child.Todos, a.events, a.tools.plugins, a.tools.lsp, a.estimator.EstimateLocal)
 	if err != nil {
 		return nil, err
 	}
@@ -173,9 +194,11 @@ func (a *Assistant) subagentRuntime(cfg config.Config) (*config.Runtime, error) 
 
 // subagentExecuteOverride enforces child allowances and the enclosing conversation's
 // allowances before either direct or sandboxed execution.
-func (a *Assistant) subagentExecuteOverride(features config.Features) func(context.Context, tool.Tool, map[string]any) (string, error) {
+func (a *Assistant) subagentExecuteOverride(features config.Features, child *session.Delegation) func(context.Context, tool.Tool, map[string]any) (string, error) {
 	limits := new(calllimit.Limiter)
+	limits.Restore(child.ToolCallUsage)
 	return func(ctx context.Context, t tool.Tool, args map[string]any) (string, error) {
+		defer func() { child.ToolCallUsage = limits.Snapshot() }()
 		return limits.Run(ctx, t.Name(), features.ToolExecution.CallLimits, func(ctx context.Context) (string, error) {
 			return a.runTool(ctx, t, args, &features)
 		})

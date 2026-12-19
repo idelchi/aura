@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/idelchi/aura/internal/config"
+	"github.com/idelchi/aura/internal/session"
 	"github.com/idelchi/aura/pkg/llm/tool"
 	"github.com/idelchi/aura/pkg/llm/tool/call"
 )
@@ -33,7 +34,7 @@ func TestToolBindingsLifecycle(t *testing.T) {
 				return a.ExecuteSubTool(t.Context(), "Bash", map[string]any{"command": "printf wrong"})
 			},
 			"delegate": func() (string, error) {
-				return a.subagentExecuteOverride(config.Features{})(t.Context(), probe, map[string]any{"command": "printf wrong"})
+				return a.subagentExecuteOverride(config.Features{}, &session.Delegation{})(t.Context(), probe, map[string]any{"command": "printf wrong"})
 			},
 		} {
 			output, err := execute()

@@ -68,7 +68,9 @@ Starting Aura and immediately quitting does not create an empty session file. Ne
 
 Resuming restores agent, mode, model/provider, thinking level, messages, todos, loaded tools, sandbox state, read-before policy, session approvals, and stats. Every part must restore: if the stored agent, mode, model, read-before policy or sandbox cannot be applied (for example a removed agent, or a sandboxed session on a kernel without Landlock), resuming fails instead of continuing with different settings. A failed `/resume` leaves a fresh, unsaved conversation, so the stored session is never overwritten by a half-restored one.
 
-Resuming another session inside a running Aura first resets everything session-scoped — conversation, file reads (read-before), loaded deferred tools, todos, approvals, statistics and tool budgets — so nothing carries over from the previous session.
+Explicit startup choices apply to the initial resume. Switching with `/resume` uses the target's own agent and model
+settings. Aura resets conversation, file reads, loaded tools, todos, approvals, statistics, tool budgets and named
+subagent conversations before restoring the target.
 
 Frozen sessions cannot be resumed; fork them first (see below). The TUI replays the conversation filtered for display (user messages, assistant responses, tool calls, DisplayOnly notices, Bookmark dividers); system messages and raw tool results are excluded.
 

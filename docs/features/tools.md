@@ -342,7 +342,8 @@ to register the tool. Aura refreshes the available roles when it reloads the con
 | ------------- | -------- | --------------------------------------------------------------- |
 | `description` | yes      | Short summary (3–5 words)                                       |
 | `prompt`      | yes      | Full task description                                           |
-| `agent`       | no       | Registered role. Defaults to `default_agent`, then caller's role |
+| `agent`       | no       | Registered role. Defaults to saved role, then configured default or caller |
+| `session`     | no       | Name a child conversation to continue within this parent session |
 
 For example, a caller can delegate a search without naming a model or giving the explorer its own conversation history.
 
@@ -356,6 +357,21 @@ read tracker and deferred tool selection. It cannot use `Task`, `Batch`, `Ask` o
 role's tool policies, call limits and applicable sandbox restrictions apply. Calls requiring confirmation are rejected.
 The child runs its configured pre- and post-tool hooks. Its loop does not run conversation injectors or model-based
 guardrail checks on individual child calls.
+
+Omit `session` for a fresh conversation. To return to the same reviewer after a fix, pass the same name on both calls.
+
+```json
+{"description":"Review movement controls","agent":"reviewer","session":"movement","prompt":"Test keyboard movement."}
+```
+
+```json
+{"description":"Retest keyboard movement","session":"movement","prompt":"I fixed diagonal speed. Recheck it."}
+```
+
+Names follow the same rules as session IDs. A name belongs to one role and accepts one call at a time. The parent
+saves the child's history, todos, loaded tools and usage counters with its own session. Each call rechecks permissions,
+starts a fresh file-read tracker and resolves the role's current prompt and model. Child history does not compact
+automatically. For long-running independent work, use [two task sessions](../commands/task#handing-work-between-sessions).
 
 Multiple `Task` calls can run in parallel. They share the working directory, so keep concurrent writes independent.
 The caller sees the role's final answer and tool counts. A step limit produces a marked partial result.

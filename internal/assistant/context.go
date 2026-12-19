@@ -178,6 +178,21 @@ func (a *Assistant) SetReadBeforePolicy(p tool.ReadBeforePolicy) error {
 	return a.rebuildState()
 }
 
+// TurnResponse is the accepted final text, independent of session history and compaction.
+type TurnResponse struct {
+	Agent   string
+	Content string
+}
+
+// LastResponse survives non-inference commands, including a switch to another conversation.
+func (a *Assistant) LastResponse() TurnResponse { return a.loop.response }
+
+// ClearResponse starts a new unit of work without a previous answer.
+func (a *Assistant) ClearResponse() { a.loop.response = TurnResponse{} }
+
+// ExitRequested lets headless task execution honor /exit just like the interactive loop.
+func (a *Assistant) ExitRequested() bool { return a.toggles.exitRequested }
+
 // RequestExit signals the assistant loop to exit gracefully.
 func (a *Assistant) RequestExit() {
 	a.toggles.exitRequested = true
