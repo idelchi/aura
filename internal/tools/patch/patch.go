@@ -50,7 +50,7 @@ func New() *Tool {
 					*** Delete File: path/to/obsolete.go
 					*** End Patch
 
-					Lines prefixed with + are added, - are removed, space is context for matching.
+					Prefix each nonempty line with + to add, - to remove, or a space for context. A missing prefix rejects the patch.
 					To rename a file, put *** Move to: new/path immediately after its Update File header.
 				`),
 			Examples: heredoc.Doc(`

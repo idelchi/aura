@@ -280,9 +280,8 @@ its independent reads and other parallel-safe calls.
 
 Patch checks every operation against an in-memory view before changing files. Later
 operations see earlier changes in the same patch, including newly added or moved files.
-A missing file or mismatched context leaves the filesystem unchanged. This is not a
-filesystem transaction: an unexpected I/O failure during writing can still leave partial
-changes, which the error lists so the agent can inspect and recover.
+Prefix context lines with a space. A malformed patch, missing file or mismatched context leaves the filesystem unchanged.
+An unexpected I/O failure during writing can still leave partial changes. The error lists those changes for recovery.
 
 ## Global Tool Filters
 

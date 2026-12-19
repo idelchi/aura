@@ -3,6 +3,7 @@ package patch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -52,76 +53,58 @@ func Parse(input string) ([]Hunk, error) {
 
 	var hunks []Hunk
 
-	i := 0
-	foundPatch := false
+	var found, inPatch bool
 
-	for i < len(lines) {
-		// Find next *** Begin Patch
-		for i < len(lines) {
-			if strings.HasPrefix(strings.TrimSpace(lines[i]), "*** Begin Patch") {
-				foundPatch = true
-				i++
-
-				break
+	for i := 0; i < len(lines); {
+		line := strings.TrimSpace(lines[i])
+		if !inPatch {
+			if line == "*** Begin Patch" {
+				found, inPatch = true, true
 			}
-
 			i++
+
+			continue
 		}
 
-		if i >= len(lines) {
-			break
-		}
+		var (
+			hunk Hunk
+			err  error
+		)
 
-		// Parse hunks until *** End Patch
-		for i < len(lines) {
-			line := strings.TrimSpace(lines[i])
-
-			if strings.HasPrefix(line, "*** End Patch") {
-				i++
-
-				break
-			}
-
-			if strings.HasPrefix(line, "*** Add File:") {
-				hunk, newIdx, err := parseAddFile(lines, i)
-				if err != nil {
-					return nil, err
-				}
-
-				hunks = append(hunks, hunk)
-				i = newIdx
-
-				continue
-			}
-
-			if after, ok := strings.CutPrefix(line, "*** Delete File:"); ok {
-				path := after
-
-				path = strings.TrimSpace(path)
-				hunks = append(hunks, &DeleteFile{Path: path})
-				i++
-
-				continue
-			}
-
-			if strings.HasPrefix(line, "*** Update File:") {
-				hunk, newIdx, err := parseUpdateFile(lines, i)
-				if err != nil {
-					return nil, err
-				}
-
-				hunks = append(hunks, hunk)
-				i = newIdx
-
-				continue
-			}
-
+		switch {
+		case line == "*** End Patch":
+			inPatch = false
 			i++
+
+			continue
+		case line == "":
+			i++
+
+			continue
+		case strings.HasPrefix(line, "*** Add File:"):
+			hunk, i, err = parseAddFile(lines, i)
+		case strings.HasPrefix(line, "*** Update File:"):
+			hunk, i, err = parseUpdateFile(lines, i)
+		case strings.HasPrefix(line, "*** Delete File:"):
+			hunk = &DeleteFile{Path: strings.TrimSpace(strings.TrimPrefix(line, "*** Delete File:"))}
+			i++
+		default:
+			return nil, fmt.Errorf("patch line %d: expected a file operation or '*** End Patch'", i+1)
 		}
+
+		if err != nil {
+			return nil, err
+		}
+
+		hunks = append(hunks, hunk)
 	}
 
-	if !foundPatch {
+	if !found {
 		return nil, errors.New("no '*** Begin Patch' marker found")
+	}
+
+	if inPatch {
+		return nil, errors.New("missing '*** End Patch' marker")
 	}
 
 	return hunks, nil
@@ -152,6 +135,8 @@ func parseAddFile(lines []string, start int) (*AddFile, int, error) {
 		} else if line == "" {
 			// Allow empty lines in content
 			content = append(content, "")
+		} else {
+			return nil, i, fmt.Errorf("patch line %d in %s: expected '+' before added text", i+1, path)
 		}
 
 		i++
@@ -174,93 +159,59 @@ func parseUpdateFile(lines []string, start int) (*UpdateFile, int, error) {
 
 	// Check for *** Move to:
 	if i < len(lines) {
-		trimmed := strings.TrimSpace(lines[i])
-		if after, ok := strings.CutPrefix(trimmed, "*** Move to:"); ok {
+		if after, ok := strings.CutPrefix(lines[i], "*** Move to:"); ok {
 			update.MoveTo = strings.TrimSpace(after)
 			i++
 		}
 	}
 
-	// Parse chunks
-	for i < len(lines) {
-		line := lines[i]
-		trimmed := strings.TrimSpace(line)
-
-		// Stop at next file operation
-		if strings.HasPrefix(trimmed, "*** Add File:") ||
-			strings.HasPrefix(trimmed, "*** Update File:") ||
-			strings.HasPrefix(trimmed, "*** Delete File:") ||
-			strings.HasPrefix(trimmed, "*** End Patch") {
-			break
+	// A leading space marks context, even when the text looks like a patch marker.
+	for i < len(lines) && !strings.HasPrefix(lines[i], "*** ") {
+		chunk, next, err := parseChunk(lines, i)
+		if err != nil {
+			return nil, i, fmt.Errorf("%s: %w", path, err)
 		}
 
-		// Start of a chunk - either @@ context or direct diff lines
-		if strings.HasPrefix(trimmed, "@@") || strings.HasPrefix(line, "+") ||
-			strings.HasPrefix(line, "-") || strings.HasPrefix(line, " ") {
-			chunk, newIdx := parseChunk(lines, i)
-
-			update.Chunks = append(update.Chunks, chunk)
-			i = newIdx
-
-			continue
-		}
-
-		i++
+		update.Chunks = append(update.Chunks, chunk)
+		i = next
 	}
 
 	return update, i, nil
 }
 
-func parseChunk(lines []string, start int) (Chunk, int) {
-	chunk := Chunk{}
+func parseChunk(lines []string, start int) (Chunk, int, error) {
+	var chunk Chunk
 	i := start
 
-	// Check for @@ context marker
-	trimmed := strings.TrimSpace(lines[i])
-	if after, ok := strings.CutPrefix(trimmed, "@@"); ok {
-		context := after
-
-		context = strings.TrimSpace(context)
-		chunk.Context = context
+	if after, ok := strings.CutPrefix(lines[i], "@@"); ok {
+		chunk.Context = strings.TrimSpace(after)
 		i++
 	}
 
-	// Parse diff lines
 	for i < len(lines) {
 		line := lines[i]
-		trimmed := strings.TrimSpace(line)
-
-		// Stop at next chunk marker, file operation, or end
-		if strings.HasPrefix(trimmed, "@@") ||
-			strings.HasPrefix(trimmed, "*** ") {
+		if strings.HasPrefix(line, "@@") || strings.HasPrefix(line, "*** ") {
 			break
 		}
 
-		if after, ok := strings.CutPrefix(line, "+"); ok {
-			// Add line - goes to new lines only
-			chunk.NewLines = append(chunk.NewLines, after)
-			i++
-		} else if after, ok := strings.CutPrefix(line, "-"); ok {
-			// Remove line - goes to old lines only
-			chunk.OldLines = append(chunk.OldLines, after)
-			i++
-		} else if after, ok := strings.CutPrefix(line, " "); ok {
-			// Context line - goes to both
-			content := after
-
+		switch {
+		case strings.HasPrefix(line, "+"):
+			chunk.NewLines = append(chunk.NewLines, line[1:])
+		case strings.HasPrefix(line, "-"):
+			chunk.OldLines = append(chunk.OldLines, line[1:])
+		case line == "" || strings.HasPrefix(line, " "):
+			content := strings.TrimPrefix(line, " ")
 			chunk.OldLines = append(chunk.OldLines, content)
 			chunk.NewLines = append(chunk.NewLines, content)
-			i++
-		} else if line == "" {
-			// Empty line in diff - treat as context
-			chunk.OldLines = append(chunk.OldLines, "")
-			chunk.NewLines = append(chunk.NewLines, "")
-			i++
-		} else {
-			// Non-diff line - stop parsing this chunk
-			break
+		default:
+			return Chunk{}, i, fmt.Errorf("patch line %d: expected '+' for additions, '-' for removals or a leading space for context", i+1)
 		}
+		i++
 	}
 
-	return chunk, i
+	if len(chunk.OldLines) == 0 && len(chunk.NewLines) == 0 {
+		return Chunk{}, i, fmt.Errorf("patch line %d: expected diff lines after '@@'", start+1)
+	}
+
+	return chunk, i, nil
 }

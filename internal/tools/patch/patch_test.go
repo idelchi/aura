@@ -206,6 +206,38 @@ func TestParse(t *testing.T) {
 	})
 }
 
+func TestRejectMalformedPatch(t *testing.T) {
+	t.Parallel()
+
+	for _, input := range []string{
+		"*** Add File: a\n+first\nmissing prefix\n+last\n*** End Patch",
+		"*** Update File: a\nunmarked line\n+second\n*** End Patch",
+		"*** Update File: a\n@@\n+first\n@@\n*** End Patch",
+		"*** Delete File: a\n*** Unknown: b\n*** End Patch",
+		"*** Add File: a\n+ok\n*** End Patch\n*** Begin Patch\n*** Delete File: a",
+	} {
+		if hunks, err := patch.Parse("*** Begin Patch\n" + input); err == nil || len(hunks) != 0 {
+			t.Errorf("accepted invalid patch %q: %v, %v", input, hunks, err)
+		}
+	}
+}
+
+func TestUpdateWithMarkerTextInContext(t *testing.T) {
+	t.Parallel()
+
+	input := "*** Begin Patch\n*** Update File: a\n@@\n *** Example\n @@ label\n-old\n+new\n*** End Patch"
+	hunks, err := patch.Parse(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertHunkCount(t, hunks, 1)
+	got, err := hunks[0].(*patch.UpdateFile).ApplyToContent("*** Example\n@@ label\nold\n")
+	if err != nil || got != "*** Example\n@@ label\nnew\n" {
+		t.Fatalf("update = %q, %v", got, err)
+	}
+}
+
 func TestSeekLine(t *testing.T) {
 	t.Parallel()
 

@@ -9,6 +9,38 @@ import (
 	"testing"
 )
 
+func TestMalformedPatchLeavesAllFilesUntouched(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	existing, added := filepath.Join(dir, "main.go"), filepath.Join(dir, "new.go")
+	const original = "package main\n"
+
+	if err := os.WriteFile(existing, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// The closing brace lost its '+' prefix. Treating the remaining lines
+	// as a new insertion would put the function body before the package.
+	input := fmt.Sprintf("*** Begin Patch\n*** Add File: %s\n+package main\n*** Update File: %s\n@@\n package main\n+func f() {\n+\tif ok {\n\t}\n+\treturn\n+}\n*** End Patch", added, existing)
+	args := map[string]any{"patch": input}
+
+	for _, run := range []func(context.Context, map[string]any) (string, error){New().Preview, New().Execute} {
+		_, err := run(t.Context(), args)
+		if err == nil || !strings.Contains(err.Error(), "line 9") || !strings.Contains(err.Error(), existing) {
+			t.Errorf("expected the path and malformed line, got %v", err)
+		}
+	}
+
+	if got, err := os.ReadFile(existing); err != nil || string(got) != original {
+		t.Errorf("existing file changed: %q, %v", got, err)
+	}
+
+	if _, err := os.Stat(added); !os.IsNotExist(err) {
+		t.Errorf("earlier operation was applied: %v", err)
+	}
+}
+
 func TestPreflightFailureLeavesEarlierFilesUntouched(t *testing.T) {
 	t.Parallel()
 	for _, firstOperation := range []string{"update", "delete", "add"} {
