@@ -172,3 +172,11 @@ func TestPluginSelectionLifecycle(t *testing.T) {
 	}
 	assertSelection(t, a, true)
 }
+
+func TestInvalidToolInputPrecedesPluginHooks(t *testing.T) {
+	a := selectionAssistant(t)
+	_, err := a.ExecuteSubTool(t.Context(), "SelectionProbe", map[string]any{"region": "1-3"})
+	if err == nil || !strings.Contains(err.Error(), "unknown parameter") || strings.Contains(err.Error(), "plugin") {
+		t.Fatalf("invalid caller input blamed on a plugin: %v", err)
+	}
+}

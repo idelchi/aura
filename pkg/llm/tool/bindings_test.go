@@ -126,3 +126,37 @@ func TestBindingsExpand(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestPrepareValidatesBeforeAndAfterHooks(t *testing.T) {
+	properties := orderedmap.New[string, Property]()
+	properties.Set("path", Property{Type: "string"})
+	probe := &bindingProbe{schema: Schema{Name: "Probe", Parameters: Parameters{Properties: properties, Required: []string{"path"}}}}
+
+	probe.Text.Examples = "{\"path\":\"main.go\"}\n{\"path\":\"other.go\"}"
+	_, args, err := Prepare(probe, map[string]any{"path": "main.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A hook may mutate the same map that the first pass validated.
+	args["region"] = "1-2"
+	if _, _, err := Prepare(probe, args); err == nil || !strings.Contains(err.Error(), `unknown parameter "region"`) ||
+		!strings.Contains(err.Error(), `Example: {"path":"main.go"}`) || strings.Contains(err.Error(), "other.go") {
+		t.Fatalf("unexpected validation error: %v", err)
+	}
+	if _, _, err := Prepare(probe, nil); err == nil || !strings.Contains(err.Error(), "missing required") {
+		t.Fatalf("missing path: %v", err)
+	}
+}
+
+func TestPrepareOmittedAndEmptyProperties(t *testing.T) {
+	probe := &bindingProbe{}
+	args := map[string]any{"x": "1"}
+	if _, _, err := Prepare(probe, args); err != nil {
+		t.Fatalf("unconstrained schema: %v", err)
+	}
+	probe.schema.Parameters.Properties = orderedmap.New[string, Property]()
+	if _, _, err := Prepare(probe, args); err == nil {
+		t.Fatal("no-argument tool accepted an extra parameter")
+	}
+}

@@ -32,11 +32,15 @@ func (s Schema) ParamNames() []string {
 func (s Schema) ValidateArgs(args map[string]any) error {
 	var errs []string
 
-	// Unknown fields.
-	for key := range args {
-		if _, ok := s.Parameters.Properties.Get(key); !ok {
-			errs = append(errs, fmt.Sprintf("unknown parameter %q", key))
+	// An omitted properties schema imposes no field constraints. An explicit
+	// empty schema, such as a tool that takes no arguments, rejects all keys.
+	if s.Parameters.Properties != nil {
+		for key := range args {
+			if _, ok := s.Parameters.Properties.Get(key); !ok {
+				errs = append(errs, fmt.Sprintf("unknown parameter %q", key))
+			}
 		}
+		slices.Sort(errs)
 	}
 
 	// Required params.

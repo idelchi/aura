@@ -144,6 +144,7 @@ func (a *Assistant) executeTools(ctx context.Context, toolCalls []call.Call) {
 		original := tc.Arguments
 		t, tc.Arguments, err = tool.Prepare(configured, tc.Arguments)
 		if err != nil {
+			debug.Log("[tool] %s invalid arguments: %v", tc.Name, err)
 			a.builder.CompleteToolCall(ctx, tc.ID, "", err)
 			a.builder.AddToolResult(ctx, tc.Name, tc.ID, err.Error(), 0)
 			continue
@@ -180,23 +181,14 @@ func (a *Assistant) executeTools(ctx context.Context, toolCalls []call.Call) {
 			original = tc.Arguments
 			t, tc.Arguments, err = tool.Prepare(configured, tc.Arguments)
 			if err != nil {
+				err = fmt.Errorf("plugin produced invalid arguments: %w", err)
+				debug.Log("[tool] %v", err)
 				a.builder.CompleteToolCall(ctx, tc.ID, "", err)
 				a.builder.AddToolResult(ctx, tc.Name, tc.ID, err.Error(), 0)
 				continue
 			}
 			if note := configured.Schema().NormalizationNotes(original, tc.Arguments); note != "" {
 				corrections = append(corrections, tc.Name+": "+note)
-			}
-
-			if beforeResult.Arguments != nil {
-				if err := t.Schema().ValidateArgs(tc.Arguments); err != nil {
-					debug.Log("[tool] %s plugin produced invalid args: %v", tc.Name, err)
-					a.builder.CompleteToolCall(ctx, tc.ID, "", err)
-					a.builder.AddToolResult(ctx, tc.Name, tc.ID,
-						fmt.Sprintf("Error: plugin modified arguments are invalid: %v", err), 0)
-
-					continue
-				}
 			}
 
 			a.injectMessages(beforeResult.Messages)
@@ -1017,13 +1009,7 @@ func (a *Assistant) ExecuteSubTool(ctx context.Context, toolName string, args ma
 	}
 	t, args, err = tool.Prepare(configured, args)
 	if err != nil {
-		return "", err
-	}
-
-	if beforeResult.Arguments != nil {
-		if err := t.Schema().ValidateArgs(args); err != nil {
-			return "", fmt.Errorf("plugin modified arguments are invalid: %w", err)
-		}
+		return "", fmt.Errorf("plugin produced invalid arguments: %w", err)
 	}
 
 	// Tool policy — deny/confirm must apply per sub-call (security).

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	orderedmap "github.com/pb33f/ordered-map/v2"
 )
@@ -121,25 +122,31 @@ func (b *Bound) Execute(ctx context.Context, args map[string]any) (string, error
 // hooks/path/approval checks, and again after a plugin rewrites arguments.
 // Original implementations retain their optional interfaces, including sandboxing.
 func Prepare(t Tool, args map[string]any) (Tool, map[string]any, error) {
-	b, ok := t.(*Bound)
-	if !ok {
-		prepared := t.Schema().NormalizeArgs(args)
-		return t, prepared, nil
+	b, bound := t.(*Bound)
+	if bound {
+		fixed, err := cloneArguments(b.fixed)
+		if err != nil {
+			return nil, nil, err
+		}
+		prepared := maps.Clone(args)
+		if prepared == nil {
+			prepared = make(map[string]any)
+		}
+		maps.Copy(prepared, fixed)
+		t, args = b.Tool, prepared
 	}
-	prepared := maps.Clone(args)
-	if prepared == nil {
-		prepared = make(map[string]any)
+
+	schema := t.Schema()
+	prepared := schema.NormalizeArgs(args)
+	if err := schema.ValidateArgs(prepared); err != nil {
+		// Examples describe unbound calls. Avoid suggesting fixed arguments.
+		example, _, _ := strings.Cut(strings.TrimSpace(t.Examples()), "\n")
+		if !bound && json.Valid([]byte(example)) {
+			return nil, nil, fmt.Errorf("%s: %w\nExample: %s", t.Name(), err, example)
+		}
+		return nil, nil, fmt.Errorf("%s: %w", t.Name(), err)
 	}
-	fixed, err := cloneArguments(b.fixed)
-	if err != nil {
-		return nil, nil, err
-	}
-	maps.Copy(prepared, fixed)
-	prepared = b.Tool.Schema().NormalizeArgs(prepared)
-	if err := b.Tool.Schema().ValidateArgs(prepared); err != nil {
-		return nil, nil, err
-	}
-	return b.Tool, prepared, nil
+	return t, prepared, nil
 }
 
 // cloneArguments isolates nested JSON values from mutation by tools and plugins.
