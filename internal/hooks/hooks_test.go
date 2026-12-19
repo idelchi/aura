@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/idelchi/aura/pkg/llm/tool/call"
 )
 
 func TestRunPreMatchAll(t *testing.T) {
@@ -222,7 +224,7 @@ func TestRunPreFileGlob(t *testing.T) {
 		},
 	}
 
-	toolInput := map[string]any{"path": "/src/main.go"}
+	toolInput := call.Arguments{"path": "/src/main.go"}
 	result := r.RunPre(context.Background(), "Read", toolInput, t.TempDir())
 
 	if !strings.Contains(result.Message, "matched") {
@@ -239,7 +241,7 @@ func TestRunPreFileGlobNoMatch(t *testing.T) {
 		},
 	}
 
-	toolInput := map[string]any{"path": "/src/main.go"}
+	toolInput := call.Arguments{"path": "/src/main.go"}
 	result := r.RunPre(context.Background(), "Read", toolInput, t.TempDir())
 
 	if result.Blocked {

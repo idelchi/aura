@@ -9,6 +9,7 @@ import (
 
 	"github.com/MakeNowJust/heredoc/v2"
 	"github.com/idelchi/aura/internal/config"
+	"github.com/idelchi/aura/pkg/llm/tool/call"
 	"github.com/idelchi/aura/pkg/yamlutil"
 )
 
@@ -55,7 +56,7 @@ func TestGoHooksHandleNoActionsMissingFilesAndSpaces(t *testing.T) {
 	if err := os.WriteFile(path, []byte("package main\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	input := map[string]any{"file_path": path}
+	input := call.Arguments{"file_path": path}
 	result := runner.RunPost(context.Background(), "Edit", input, "Success", dir)
 	if result.Blocked || result.Message != "" {
 		t.Fatalf("first edit: %+v", result)
@@ -82,7 +83,7 @@ func TestGoHooksHandleNoActionsMissingFilesAndSpaces(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result = runner.RunPost(context.Background(), "Patch", map[string]any{"patch": "*** Begin Patch\n*** Delete File: " + path + "\n*** End Patch"}, "Success", dir)
+	result = runner.RunPost(context.Background(), "Patch", call.Arguments{"patch": "*** Begin Patch\n*** Delete File: " + path + "\n*** End Patch"}, "Success", dir)
 	if result.Message != "" {
 		t.Fatalf("deleted file: %+v", result)
 	}
@@ -94,7 +95,7 @@ func TestGoHooksHandleNoActionsMissingFilesAndSpaces(t *testing.T) {
 	if err := os.WriteFile(broken, []byte("package main\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	result = runner.RunPost(context.Background(), "Write", map[string]any{"path": broken}, "Success", dir)
+	result = runner.RunPost(context.Background(), "Write", call.Arguments{"path": broken}, "Success", dir)
 	if result.Blocked || !strings.Contains(result.Message, "real gopls failure") || strings.Contains(result.Message, "hook blocked") {
 		t.Fatalf("hidden error: %+v", result)
 	}

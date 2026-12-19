@@ -25,6 +25,7 @@ import (
 	"github.com/idelchi/aura/internal/debug"
 	"github.com/idelchi/aura/internal/task"
 	"github.com/idelchi/aura/internal/tools/patch"
+	"github.com/idelchi/aura/pkg/llm/tool/call"
 	"github.com/idelchi/godyl/pkg/dag"
 	"github.com/idelchi/godyl/pkg/env"
 	"github.com/idelchi/godyl/pkg/path/file"
@@ -60,9 +61,9 @@ type Runner struct {
 type Event struct {
 	HookEvent string `json:"hook_event"`
 	Tool      struct {
-		Name   string `json:"name"`
-		Input  any    `json:"input"`
-		Output string `json:"output,omitempty"`
+		Name   string         `json:"name"`
+		Input  call.Arguments `json:"input"`
+		Output string         `json:"output,omitempty"`
 	} `json:"tool"`
 	CWD       string   `json:"cwd"`
 	FilePaths []string `json:"file_paths,omitempty"`
@@ -158,7 +159,7 @@ func compileEntries(names []string, hks config.Hooks) []Entry {
 }
 
 // RunPre runs matching pre-hooks sequentially. Returns on first block.
-func (r Runner) RunPre(ctx context.Context, toolName string, toolInput any, cwd string) Result {
+func (r Runner) RunPre(ctx context.Context, toolName string, toolInput call.Arguments, cwd string) Result {
 	if len(r.Pre) == 0 {
 		return Result{}
 	}
@@ -176,7 +177,7 @@ func (r Runner) RunPre(ctx context.Context, toolName string, toolInput any, cwd 
 }
 
 // RunPost runs matching post-hooks sequentially. Collects messages.
-func (r Runner) RunPost(ctx context.Context, toolName string, toolInput any, toolOutput, cwd string) Result {
+func (r Runner) RunPost(ctx context.Context, toolName string, toolInput call.Arguments, toolOutput, cwd string) Result {
 	if len(r.Post) == 0 {
 		return Result{}
 	}
@@ -441,12 +442,7 @@ func (e Entry) MatchedPaths(filePaths []string) []string {
 }
 
 // extractPaths pulls file paths from tool input arguments.
-func extractPaths(toolInput any) []string {
-	args, ok := toolInput.(map[string]any)
-	if !ok {
-		return nil
-	}
-
+func extractPaths(args call.Arguments) []string {
 	// Write and Read use path; Edit uses file_path.
 	for _, key := range []string{"path", "file_path"} {
 		if p, ok := args[key].(string); ok && p != "" {
