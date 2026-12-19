@@ -463,9 +463,7 @@ func (a *Assistant) CompactWith(ctx context.Context, force bool, keepLast int) e
 
 	// Reset per-turn token caches (will be repopulated on next chat() call).
 	// Cumulative session.usage is NOT reset — those tokens were already spent.
-	a.tokens.lastInput = 0
-	a.tokens.lastOutput = 0
-	a.tokens.lastAPIInput = 0
+	a.tokens = tokenState{}
 
 	a.EmitStatus()
 

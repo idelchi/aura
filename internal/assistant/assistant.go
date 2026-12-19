@@ -143,7 +143,8 @@ type tokenState struct {
 	overhead     int // observed provider input excess over the local request estimate
 	lastInput    int
 	lastOutput   int
-	lastAPIInput int // raw API-reported input tokens (for delta backfill, not overwritten by estimates)
+	lastAPIInput int  // raw API-reported input tokens (for delta backfill, not overwritten by estimates)
+	filtered     bool // prior request omitted tool schemas
 }
 
 // Assistant orchestrates the conversation loop, tool execution, compaction,
@@ -523,10 +524,7 @@ func (a *Assistant) Persist(reason ui.PersistReason, inputIDs ...string) error {
 
 // ResetTokens clears cached token counts, forcing Status() to re-estimate.
 func (a *Assistant) ResetTokens() {
-	a.tokens.overhead = 0
-	a.tokens.lastInput = 0
-	a.tokens.lastOutput = 0
-	a.tokens.lastAPIInput = 0
+	a.tokens = tokenState{}
 	a.session.usage = usage.Usage{}
 }
 

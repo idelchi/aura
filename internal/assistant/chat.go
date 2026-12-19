@@ -118,9 +118,6 @@ func (a *Assistant) chat(ctx context.Context) (message.Message, error) {
 	}
 
 	previousInputTokens := a.tokens.lastInput
-	// Account for chat templates and provider wrappers absent from local estimates.
-	// Observed overhead only raises admission estimates; it never reduces them.
-	estimatedInput := a.builder.History().TokensForEstimation() + a.resolved.schemaTokens
 
 	response, usageData, err := a.agent.Provider.Chat(ctx, req, streamFunc)
 	if err != nil {
@@ -128,7 +125,6 @@ func (a *Assistant) chat(ctx context.Context) (message.Message, error) {
 
 		return message.Message{}, err
 	}
-	a.tokens.overhead = max(a.tokens.overhead, usageData.Input-estimatedInput)
 
 	debug.Log(
 		"[chat] response content=%q thinking_len=%d tool_calls=%d usage_in=%d usage_out=%d cache_read=%d cache_write=%d",
@@ -144,17 +140,21 @@ func (a *Assistant) chat(ctx context.Context) (message.Message, error) {
 		usageData.Cache.Write,
 	)
 
-	// Backfill tool result tokens from API-reported delta before updating tracking state.
-	// Delta = what the API charged for messages added since last chat() call.
-	// Uses lastAPIInput (raw API value) instead of lastInputTokens (which may be
-	// overwritten by EstimateTokens() between chat calls for display/compaction).
-	// Includes tool results + any synthetics; synthetic overcount is the safe direction.
-	if a.tokens.lastAPIInput > 0 {
-		delta := usageData.Input - a.tokens.lastAPIInput - a.tokens.lastOutput
-		if delta > 0 {
-			a.builder.BackfillToolTokens(delta)
-			debug.Log("[chat] backfilled tool tokens: delta=%d", delta)
+	// Differences between filtered and full tool schemas aren't tool output.
+	filtered := len(a.loop.toolsFilters) > 0
+	if !filtered && usageData.Input > 0 {
+		if !a.tokens.filtered && a.tokens.lastAPIInput > 0 {
+			delta := usageData.Input - a.tokens.lastAPIInput - a.tokens.lastOutput
+			if delta > 0 {
+				a.builder.BackfillToolTokens(delta)
+				debug.Log("[chat] backfilled tool tokens: delta=%d", delta)
+			}
 		}
+
+		// Charge only the residual after correcting tool estimates. The latest
+		// request captures the overhead of the history we actually have now.
+		estimated := a.builder.History().TokensForEstimation() + a.resolved.schemaTokens
+		a.tokens.overhead = max(0, usageData.Input-estimated)
 	}
 
 	// Providers may count reasoning even when they return only a summary.
@@ -183,13 +183,14 @@ func (a *Assistant) chat(ctx context.Context) (message.Message, error) {
 	a.tokens.lastInput = usageData.Input
 	a.tokens.lastOutput = usageData.Output
 	a.tokens.lastAPIInput = usageData.Input
+	a.tokens.filtered = filtered
 
 	// When tools are temporarily disabled by an injector, the API-reported input
 	// tokens exclude tool schemas — deflating the count. Preserve the previous
 	// accurate baseline and add only what the LLM just generated.
 	// When previousInputTokens == 0 (after Compact() or first turn), keep the
 	// API value — a deflated input is a much smaller error than 0 + Output.
-	if len(a.loop.toolsFilters) > 0 && previousInputTokens > 0 {
+	if filtered && previousInputTokens > 0 {
 		a.tokens.lastInput = previousInputTokens + usageData.Output
 	}
 

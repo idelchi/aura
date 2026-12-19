@@ -97,6 +97,73 @@ func readHistory(t *testing.T, a *Assistant, result string) {
 	a.builder.AddAssistantMessage(message.Message{Content: "Latest answer."})
 }
 
+func TestCompactionResetsInputCalibration(t *testing.T) {
+	a := evidenceAssistant(t, 1, 65536, 4096)
+	readHistory(t, a, "earlier tool output")
+	probe(a, summarizeOK)
+	a.tokens = tokenState{overhead: 12048, lastInput: 20000, lastOutput: 100, lastAPIInput: 20000}
+	a.session.usage.Input = 20000
+
+	if err := a.CompactWith(t.Context(), true, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	if a.tokens != (tokenState{}) || a.session.usage.Input != 20000 {
+		t.Fatalf("after compaction: tokens=%+v, usage=%+v", a.tokens, a.session.usage)
+	}
+}
+
+func TestChatCalibratesAfterToolBackfill(t *testing.T) {
+	a := selectionAssistant(t)
+	a.agent.Model.Context = 32768
+	a.builder.AddUserMessage(t.Context(), "Inspect.", 10)
+	estimate := func() int { return a.builder.History().TokensForEstimation() + a.resolved.schemaTokens }
+	input := estimate() + 37
+	probeUsage(a, func(int, request.Request) (message.Message, usage.Usage, error) {
+		return message.Message{}, usage.Usage{Input: input}, nil
+	})
+	chat := func() {
+		t.Helper()
+		if _, err := a.chat(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	chat()
+	a.builder.AddAssistantMessage(message.Message{Calls: []call.Call{{ID: "read", Name: "Read"}}})
+	a.builder.AddToolResult(t.Context(), "Read", "read", "underestimated", 10)
+	input += 500
+	chat()
+	if got := a.EstimateTokens(t.Context()); got != input || a.tokens.overhead != 37 {
+		t.Fatalf("estimate=%d, API=%d, overhead=%d", got, input, a.tokens.overhead)
+	}
+
+	input = 0
+	chat()
+	if a.tokens.overhead != 37 {
+		t.Fatal("lost calibration on missing usage")
+	}
+
+	input = estimate() + 5
+	chat()
+	if a.tokens.overhead != 5 {
+		t.Fatal("retained an earlier overestimate")
+	}
+
+	// Restoring the full tool list must not inflate the latest tool result.
+	a.loop.toolsFilters = []config.Tools{{Disabled: []string{"*"}}}
+	input = 100
+	chat()
+	a.loop.toolsFilters = nil
+	a.builder.AddAssistantMessage(message.Message{Calls: []call.Call{{ID: "second", Name: "Read"}}})
+	a.builder.AddToolResult(t.Context(), "Read", "second", "small", 10)
+	input = estimate() + 5
+	chat()
+	if got := a.EstimateTokens(t.Context()); got != input {
+		t.Fatalf("estimate after restoring tool schemas=%d, API=%d", got, input)
+	}
+}
+
 // TestCompactionEvidenceSelection sends full evidence when it fits and otherwise the
 // largest configured length whose estimate fits, skipping larger ones without a call.
 func TestCompactionEvidenceSelection(t *testing.T) {

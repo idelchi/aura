@@ -232,9 +232,7 @@ func (a *Assistant) applyUIAction(ctx context.Context, action ui.Action) {
 			if act.MessageIndex > 0 && act.MessageIndex < len(history) {
 				a.builder.Restore(history[:act.MessageIndex])
 
-				a.tokens.lastInput = 0
-				a.tokens.lastOutput = 0
-				a.tokens.lastAPIInput = 0
+				a.tokens = tokenState{}
 			}
 
 			parts = append(parts, "messages rewound")
