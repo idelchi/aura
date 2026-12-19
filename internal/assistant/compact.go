@@ -31,6 +31,9 @@ var ErrCompactionInputBudget = errors.New("compaction request exceeds its input 
 // limit, so its summary may be incomplete and must not replace the history.
 var ErrCompactionSummaryCutOff = errors.New("compaction summary was cut off at a length limit")
 
+// A shorter input cannot make room beyond an explicit output limit.
+var errCompactionOutputLimit = errors.New("summarizer used up max_output_tokens")
+
 // errNoSummarizationAgent indicates no agent/prompt is configured for summarization.
 // This is not a misconfiguration — it means "skip LLM summarization, keep mechanical pruning".
 var errNoSummarizationAgent = errors.New("no summarization agent configured")
@@ -430,7 +433,8 @@ func (a *Assistant) CompactWith(ctx context.Context, force bool, keepLast int) e
 
 	// Wrap summary in compaction markers
 	wrappedSummary := wrapCompactionSummary(summary, a.tools.todo.String(), len(a.tools.todo.FindPending()))
-	wrappedSummary += compactionReceipts(a.loop.toolHistory)
+	receipts := compactionReceipts(a.loop.toolHistory)
+	wrappedSummary += receipts
 
 	// Rebuild conversation: replace history, then refresh system prompt.
 	// rebuildState() regenerates the system prompt with current agent/mode/tools/sandbox,
@@ -453,8 +457,8 @@ func (a *Assistant) CompactWith(ctx context.Context, force bool, keepLast int) e
 		lastRole = string(rebuilt[len(rebuilt)-1].Role)
 	}
 
-	debug.Log("[compact] rebuilt: %d messages, lastRole=%s, summary_len=%d",
-		len(rebuilt), lastRole, len(wrappedSummary))
+	debug.Log("[compact] rebuilt: %d messages, lastRole=%s, summary_len=%d receipt_bytes=%d summary_tokens=%d",
+		len(rebuilt), lastRole, len(wrappedSummary), len(receipts), summaryTokens)
 
 	// Reset per-turn token caches (will be repopulated on next chat() call).
 	// Cumulative session.usage is NOT reset — those tokens were already spent.
@@ -516,9 +520,9 @@ func (a *Assistant) CompactOnce(
 	})
 }
 
-// CompactChunks splits the compactable history into n chunks and summarizes
-// them sequentially, passing each chunk's summary as context to the next.
-// Each chunk request independently uses the largest fitting tool-result length.
+// CompactChunks uses one pass when the full configured evidence fits a known
+// budget. Otherwise it summarizes up to n chunks sequentially, carrying the
+// previous summary forward and choosing each chunk's tool-result length independently.
 func (a *Assistant) CompactChunks(
 	ctx context.Context,
 	resolved FeatureResolution,
@@ -528,6 +532,19 @@ func (a *Assistant) CompactChunks(
 	budget compactionBudget,
 ) (string, error) {
 	chunks := splitIntoChunks(toCompact, n)
+	if len(chunks) == 1 {
+		return a.CompactOnce(ctx, resolved, toCompact, lengths, budget, true)
+	}
+
+	// Try only the first length here. Prefer splitting to discarding evidence.
+	if budget.IsKnown() && len(lengths) > 0 {
+		summary, err := a.CompactOnce(ctx, resolved, toCompact, lengths[:1], budget, true)
+		overflow := errors.Is(err, ErrCompactionInputBudget) || errors.Is(err, providererrors.ErrContextExhausted)
+		needsRoom := errors.Is(err, ErrCompactionSummaryCutOff) && !errors.Is(err, errCompactionOutputLimit)
+		if !overflow && !needsRoom {
+			return summary, err
+		}
+	}
 
 	debug.Log("[compact] chunked compaction: %d chunks from %d messages", len(chunks), len(toCompact))
 
@@ -625,7 +642,7 @@ func (a *Assistant) summarize(
 				ErrCompactionSummaryCutOff, response.Finish, maxLen, used.Output)
 
 			if limit := resolved.generation.OutputLimit(); limit != nil && used.Output >= *limit {
-				return "", fmt.Errorf("%w; max_output_tokens %d was used up", cutOff, *limit)
+				return "", fmt.Errorf("%w; %w (%d)", cutOff, errCompactionOutputLimit, *limit)
 			}
 
 			debug.Log("[compact] %v", cutOff)

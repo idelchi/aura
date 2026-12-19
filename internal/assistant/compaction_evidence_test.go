@@ -261,6 +261,58 @@ func TestCompactionOutputAllowance(t *testing.T) {
 	}
 }
 
+func TestCompactionUsesChunksOnlyWhenNeeded(t *testing.T) {
+	t.Run("one pass with full evidence", func(t *testing.T) {
+		a := evidenceAssistant(t, 5, 65536, 4096)
+		result := evidence(12000)
+		readHistory(t, a, result)
+		seen := probe(a, summarizeOK)
+
+		if err := a.CompactWith(t.Context(), true, 1); err != nil {
+			t.Fatal(err)
+		}
+
+		if len(*seen) != 1 || toolContent(t, (*seen)[0]) != result {
+			t.Fatalf("expected one request retaining the whole result, got %d calls", len(*seen))
+		}
+	})
+
+	t.Run("output cap stops immediately", func(t *testing.T) {
+		a := evidenceAssistant(t, 5, 65536, 4096)
+		a.agent.Model.Generation = &generation.Generation{MaxOutputTokens: new(1000)}
+		readHistory(t, a, evidence(12000))
+		seen := probeUsage(a, func(int, request.Request) (message.Message, usage.Usage, error) {
+			return message.Message{Finish: message.FinishLength}, usage.Usage{Output: 1000}, nil
+		})
+
+		err := a.CompactWith(t.Context(), true, 1)
+		if !errors.Is(err, ErrCompactionSummaryCutOff) || len(*seen) != 1 {
+			t.Fatalf("calls=%d err=%v", len(*seen), err)
+		}
+	})
+
+	t.Run("provider overflow splits before shortening evidence", func(t *testing.T) {
+		a := evidenceAssistant(t, 2, 65536, 4096)
+		result := evidence(12000)
+		readHistory(t, a, result)
+		seen := probe(a, func(n int, req request.Request) (message.Message, error) {
+			if n == 1 {
+				return message.Message{}, providers.ErrContextExhausted
+			}
+
+			return summarizeOK(n, req)
+		})
+
+		if err := a.CompactWith(t.Context(), true, 1); err != nil {
+			t.Fatal(err)
+		}
+
+		if len(*seen) != 3 || toolContent(t, (*seen)[2]) != result {
+			t.Fatalf("expected one attempt and two chunks retaining full evidence, got %d calls", len(*seen))
+		}
+	})
+}
+
 // TestCompactionChunkRequests: each chunk fits its own request; both prompt paths carry
 // the same source-grounded rules, the previous summary and unshortened user text.
 func TestCompactionChunkRequests(t *testing.T) {

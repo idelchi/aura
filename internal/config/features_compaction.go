@@ -30,9 +30,8 @@ type Compaction struct {
 	// request uses the first length, starting with ToolResultMaxLen, whose estimated
 	// input fits InputBudget, and moves on after a provider context overflow.
 	TruncationRetries []int `yaml:"truncation_retries"`
-	// Chunks is the number of chunks to split the compactable history into.
-	// 1 = single-pass (current behavior). >1 = sequential chunked compaction
-	// where each chunk's summary feeds into the next.
+	// Chunks limits sequential summaries when the full request cannot fit
+	// or the input budget is unknown. One disables splitting.
 	Chunks int `yaml:"chunks"`
 	// Prune controls tool result pruning to keep context lean.
 	Prune Prune `yaml:"prune"`

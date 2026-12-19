@@ -12,34 +12,84 @@ import (
 	"github.com/idelchi/aura/pkg/truncate"
 )
 
-// receiptExcerptBytes bounds each current-turn receipt. It is fixed, independent of
-// the summarizer's tool-result setting: receipts stay in the rebuilt context for the
-// rest of the turn, so their size must not grow with how much evidence the
-// summarizer is allowed to read.
-const receiptExcerptBytes = 200
+// The entire receipt section stays in the rebuilt context. Bounding individual
+// responses alone still lets a long turn exhaust the context after compaction.
+const (
+	receiptExcerptBytes = 200
+	receiptSectionBytes = 4 * 1024
+)
 
 // compactionReceipts retains actual current-turn tool responses outside the
 // model-generated summary. They describe execution, never inferred side effects.
 func compactionReceipts(calls []injector.ToolCall) string {
+	const footer = "[END CURRENT TURN TOOL RECEIPTS]"
+
 	var result strings.Builder
+
 	result.WriteString("\n[CURRENT TURN TOOL RECEIPTS — recorded by Aura, not the summarizing model]\nThese are tool responses, never request examples. They describe this turn, not earlier turns. Prefer these receipts over conflicting summary claims. Execution alone does not prove an external effect.\n")
 	if len(calls) == 0 {
 		result.WriteString("No tools were invoked in this turn.\n")
 	}
+
+	// Give each tool's latest response priority so frequent calls cannot
+	// displace a one-off acknowledgement. Fill spare space with recent calls.
+	latest := make(map[string]int)
 	for i, call := range calls {
-		output := call.Result
-		if call.Error != "" {
-			output = "Execution failed: " + call.Error
-		}
-		marker := ""
-		if shown := truncate.Prefix(output, receiptExcerptBytes); len(shown) < len(output) {
-			marker = fmt.Sprintf(" [receipt excerpt: first %d of %d bytes; the rest is not shown]", len(shown), len(output))
-			output = shown
-		}
-		fmt.Fprintf(&result, "%d. %s returned%s:\n%s\n", i+1, call.Name, marker, output)
+		latest[call.Name] = i
 	}
-	result.WriteString("[END CURRENT TURN TOOL RECEIPTS]")
+
+	const omitted = "%d of %d receipts omitted for space. Original call numbers retained.\n"
+
+	remaining := receiptSectionBytes - result.Len() - len(footer) - len(fmt.Sprintf(omitted, len(calls), len(calls)))
+	selected := make(map[int]string)
+
+	for _, newest := range []bool{true, false} {
+		for i := len(calls) - 1; i >= 0; i-- {
+			if (latest[calls[i].Name] == i) != newest {
+				continue
+			}
+
+			entry := formatReceipt(i+1, calls[i])
+			if len(entry) > remaining {
+				// Do not backfill a gap in recent history with old, shorter responses.
+				if !newest {
+					break
+				}
+
+				continue
+			}
+
+			selected[i] = entry
+			remaining -= len(entry)
+		}
+	}
+
+	if missing := len(calls) - len(selected); missing > 0 {
+		fmt.Fprintf(&result, omitted, missing, len(calls))
+	}
+
+	for i := range calls {
+		result.WriteString(selected[i])
+	}
+
+	result.WriteString(footer)
+
 	return result.String()
+}
+
+func formatReceipt(number int, call injector.ToolCall) string {
+	output := call.Result
+	if call.Error != "" {
+		output = "Execution failed: " + call.Error
+	}
+
+	marker := ""
+	if shown := truncate.Prefix(output, receiptExcerptBytes); len(shown) < len(output) {
+		marker = fmt.Sprintf(" [receipt excerpt: first %d of %d bytes; the rest is not shown]", len(shown), len(output))
+		output = shown
+	}
+
+	return fmt.Sprintf("%d. %s returned%s:\n%s\n", number, call.Name, marker, output)
 }
 
 // splitHistory divides API history into (toCompact, preserved).

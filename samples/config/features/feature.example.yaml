@@ -8,7 +8,7 @@ compaction:
   threshold: 80                  # context fill % that triggers compaction (1-100)
   max_tokens: 0                  # absolute token count trigger (overrides threshold when set; 0 = use threshold)
   keep_last_messages: 10         # recent messages preserved verbatim during compaction
-  chunks: 3                      # sequential chunks (1 = single-pass, N = chunked summary)
+  chunks: 3                      # maximum sequential chunks (1 disables splitting)
   agent: Compaction              # dedicated agent for generating summaries
   prompt: ""                     # named prompt for self-compaction (overrides agent — uses current model)
   tool_result_max_length: 200    # max chars for tool results in compaction transcript

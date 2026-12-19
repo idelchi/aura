@@ -130,3 +130,34 @@ func TestCompactionReceipts(t *testing.T) {
 		t.Fatal("missing no-delivery evidence")
 	}
 }
+
+func TestCompactionReceiptsBoundLongTurns(t *testing.T) {
+	calls := []injector.ToolCall{
+		{Name: "Notify", Result: "suppressed"},
+		{Name: "Read", Result: "stale"},
+	}
+
+	for range 1000 {
+		calls = append(calls, injector.ToolCall{Name: "Read", Result: strings.Repeat("読", 90)})
+	}
+
+	calls = append(calls, injector.ToolCall{Name: "Bash", Error: "exit status 1"})
+	got := compactionReceipts(calls)
+
+	if len(got) > receiptSectionBytes || !utf8.ValidString(got) || !strings.HasSuffix(got, "[END CURRENT TURN TOOL RECEIPTS]") {
+		t.Fatalf("invalid receipt section (%d bytes)", len(got))
+	}
+
+	if !strings.Contains(got, "of 1003 receipts omitted") || strings.Contains(got, "stale") {
+		t.Fatal("did not identify omitted receipts or drop old reads")
+	}
+
+	for _, want := range []string{"1. Notify returned:\nsuppressed", "1001. Read returned", "1002. Read returned", "1003. Bash returned:\nExecution failed: exit status 1"} {
+		_, rest, ok := strings.Cut(got, want)
+		if !ok {
+			t.Fatalf("missing or out of order: %q", want)
+		}
+
+		got = rest
+	}
+}

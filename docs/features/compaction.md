@@ -49,7 +49,7 @@ Use `/compact` to trigger compaction manually at any time.
 | `timeout`                | 0s         | Total compaction/recovery deadline; 0 uses only the caller deadline |
 | `max_tokens`             | 0          | Absolute token count trigger (overrides `threshold` when set)    |
 | `keep_last_messages`     | 10         | Messages preserved during compaction                             |
-| `chunks`                 | 1          | Chunks for sequential compaction (1 = single-pass)               |
+| `chunks`                 | 1          | Maximum sequential chunks (1 disables splitting)                 |
 | `agent`                  | Compaction | Agent for generating summaries                                   |
 | `prompt`                 |            | Named prompt for self-compaction (overrides `agent`)             |
 | `tool_result_max_length` | 200        | Max bytes per tool result sent to the summarizer; <= 0 omits them |
@@ -110,7 +110,13 @@ features:
 
 ## Chunked Compaction
 
-When `chunks` is set to N > 1, compactable messages are split into N chunks and compacted sequentially — each chunk's summary feeds into the next, producing a coherent result that preserves more detail than a single pass. Chunk boundaries respect tool call/result pairs. Todo state is only included in the last chunk's prompt.
+When `chunks` exceeds 1, Aura first tries a single summary if the request at `tool_result_max_length` fits the known
+input budget. If the budget is unknown, the request is too large or the provider runs out of context, Aura splits
+the history into up to `chunks` parts before trying shorter tool results. An exhausted explicit output limit still
+stops compaction immediately.
+
+Each chunk receives the preceding summary. Tool calls stay with their results. Only the final request includes the
+current todo state.
 
 ## Progressive Retry
 
@@ -167,12 +173,12 @@ are approximations, not the provider's tokenizer, so provider overflow handling 
 For a short automated assessment, a single chunk and a bounded timeout avoid multiplying summarization calls.
 
 After compaction, Aura also attaches actual current-turn tool receipts outside the model-generated summary.
-They list executed tools and their returned responses, including suppressed or failed actions. A response longer than
-200 bytes is shown as an excerpt ending in `[receipt excerpt: first 200 of N bytes; the rest is not shown]`. This
-fixed size is independent of `tool_result_max_length`, so giving the summarizer full evidence does not enlarge the
-rebuilt context. These receipts take precedence over summary claims; they do not cover earlier turns or prove
-an external effect beyond what the tool response confirms. The usual summary still carries interpretations and
-evidence; it is not an authoritative delivery ledger.
+The section has a 4 KiB budget, with at most 200 bytes of each response, independent of `tool_result_max_length`.
+Aura prioritizes the latest response per tool, then fills remaining space with recent calls. It keeps the original
+order and call numbers and marks omissions and excerpts. Plugins still have the full current-turn tool history.
+
+Receipts take precedence over conflicting summary claims. They only confirm what the tool reported, including failed
+or suppressed actions. An omitted receipt tells you nothing about whether an action ran.
 
 ## Plugin Hooks
 
