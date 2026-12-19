@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"time"
 
 	"github.com/MakeNowJust/heredoc/v2"
@@ -22,6 +23,8 @@ const defaultTimeout = 30 * time.Second
 type Inputs struct {
 	Pattern string `json:"pattern"        jsonschema:"required,description=Regular expression pattern to search for"           validate:"required"`
 	Path    string `json:"path,omitempty" jsonschema:"description=File or directory to search in (default: current directory)"`
+	Glob    string `json:"glob,omitempty" jsonschema:"description=File glob such as *.go or !*.test.js"`
+	Context int    `json:"context,omitempty" jsonschema:"description=Lines to include before and after each match" validate:"min=0"`
 }
 
 // Tool implements regex search using ripgrep.
@@ -34,10 +37,10 @@ func New() *Tool {
 	return &Tool{
 		Text: tool.Text{
 			Description: "Fast regex search through files using ripgrep. Returns matching lines with file paths and line numbers.",
-			Usage:       "Search for regex patterns across files. Results are printed as path:line:match. Omit path to search the current directory recursively. For advanced options (globs, file types, context lines) use Bash with rg flags directly.",
+			Usage:       "Omit path to search recursively. Use glob to filter files and context to see surrounding lines.",
 			Examples: heredoc.Doc(`
 					{"pattern": "TODO", "path": "./src"}
-					{"pattern": "func.*Error", "path": "./internal"}
+					{"pattern": "func.*Error", "glob": "*.go", "context": 2}
 					{"pattern": "import.*context"}
 				`),
 		},
@@ -77,15 +80,14 @@ func (t *Tool) Execute(ctx context.Context, args map[string]any) (string, error)
 		return "", fmt.Errorf("rg not found in PATH: %w", err)
 	}
 
-	rgPath := rg.Path()
-
-	// Build command arguments - keep it simple
-	cmdArgs := []string{
-		"-n", // Line numbers
-		params.Pattern,
+	cmdArgs := []string{"--line-number", "--with-filename"}
+	if params.Glob != "" {
+		cmdArgs = append(cmdArgs, "--glob", params.Glob)
 	}
-
-	// Add path if specified
+	if params.Context > 0 {
+		cmdArgs = append(cmdArgs, "--context", strconv.Itoa(params.Context))
+	}
+	cmdArgs = append(cmdArgs, "--", params.Pattern)
 	if params.Path != "" {
 		cmdArgs = append(cmdArgs, params.Path)
 	}
@@ -94,7 +96,7 @@ func (t *Tool) Execute(ctx context.Context, args map[string]any) (string, error)
 	execCtx, cancel := context.WithTimeout(ctx, defaultTimeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(execCtx, rgPath, cmdArgs...)
+	cmd := exec.CommandContext(execCtx, rg.Path(), cmdArgs...)
 
 	// Set working directory so rg resolves relative paths correctly.
 	if wd := tool.WorkDirFromContext(ctx); wd != "" {
@@ -110,25 +112,17 @@ func (t *Tool) Execute(ctx context.Context, args map[string]any) (string, error)
 
 	output := stdout.String()
 
-	// Handle errors
-	if err != nil {
-		// Exit code 1 means no matches (not an error)
-		if _, ok := errors.AsType[*exec.ExitError](err); ok {
-			return "", nil
-		}
-
-		// Timeout
-		if execCtx.Err() == context.DeadlineExceeded {
-			return output, fmt.Errorf("search timed out after %v", defaultTimeout)
-		}
-
-		// Real error
-		if stderr.Len() > 0 {
-			return "", fmt.Errorf("rg error: %s", stderr.String())
-		}
-
-		return "", fmt.Errorf("rg: %w", err)
+	if err == nil {
+		return output, nil
 	}
-
-	return output, nil
+	if execCtx.Err() != nil {
+		return output, fmt.Errorf("rg: %w", execCtx.Err())
+	}
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 1 {
+		return "", nil // No matches.
+	}
+	if stderr.Len() > 0 {
+		return output, fmt.Errorf("rg error: %s", stderr.String())
+	}
+	return output, fmt.Errorf("rg: %w", err)
 }

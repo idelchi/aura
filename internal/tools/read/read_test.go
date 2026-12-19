@@ -103,9 +103,8 @@ func TestReadCount(t *testing.T) {
 		t.Fatalf("Execute() error = %v", err)
 	}
 
-	// strings.Split("a\nb\nc\n", "\n") yields ["a","b","c",""] — 4 elements.
-	if got != "4" {
-		t.Errorf("Execute() count = %q, want %q", got, "4")
+	if got != "3" {
+		t.Errorf("Execute() count = %q, want %q", got, "3")
 	}
 }
 
@@ -119,5 +118,36 @@ func TestReadMissingFile(t *testing.T) {
 	})
 	if err == nil {
 		t.Errorf("Execute() error = nil, want non-nil for missing file")
+	}
+}
+
+func TestReadRanges(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "test.txt")
+	if err := os.WriteFile(path, []byte("one\ntwo\nthree\nfour\nfive\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reader := read.New(2000, nil, func(string) int { return 1 })
+	ranges := []any{
+		map[string]any{"line_start": 5, "line_end": 20},
+		map[string]any{"line_start": 2, "line_end": 3},
+		map[string]any{"line_start": 1, "line_end": 2},
+	}
+	got, err := reader.Execute(t.Context(), map[string]any{"path": path, "ranges": ranges})
+	if err != nil || got != "1: one\n2: two\n3: three\n5: five\n" {
+		t.Fatalf("excerpts = %q, err = %v", got, err)
+	}
+	for _, args := range []map[string]any{
+		{"count": true, "ranges": ranges},
+		{"line_start": 1, "ranges": ranges},
+		{"count": true, "line_end": 1},
+		{"ranges": []any{}},
+		{"ranges": []any{map[string]any{"line_start": 4, "line_end": 2}}},
+		{"ranges": []any{map[string]any{"line_end": 4}}},
+	} {
+		args["path"] = path
+		if _, err := reader.Execute(t.Context(), args); err == nil {
+			t.Errorf("accepted incompatible or invalid arguments: %v", args)
+		}
 	}
 }

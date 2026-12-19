@@ -181,7 +181,7 @@ tools:
   result:
     max_tokens: 20000 # max tokens per result (mode: tokens)
     max_percentage: 95 # max context fill after result (mode: percentage)
-  read_small_file_tokens: 2000
+  read_small_file_tokens: 2000 # single bounded reads only, never expands explicit ranges
   max_steps: 50
   # call_limits:           # exact tool names; omitted tools are unlimited
   #   Gotify:
@@ -190,7 +190,7 @@ tools:
   token_budget: 0 # cumulative input+output limit; 0 = disabled
   rejection_message: >-
     Error: Tool result too large (%d tokens, limit %d).
-    Try a more specific query or use offset/limit parameters.
+    Narrow the request using the tool's declared parameters.
   bash:
     truncation:
       max_output_bytes: 1048576 # 1MB per stream; 0 = disabled

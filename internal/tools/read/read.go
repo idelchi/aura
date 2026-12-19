@@ -2,9 +2,12 @@
 package read
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -17,6 +20,12 @@ import (
 	"github.com/idelchi/godyl/pkg/path/file"
 )
 
+// LineRange selects an inclusive span of numbered lines.
+type LineRange struct {
+	LineStart int `json:"line_start" jsonschema:"required,description=First line (1-based)" validate:"min=1"`
+	LineEnd   int `json:"line_end" jsonschema:"required,description=Last line (inclusive)" validate:"gtefield=LineStart"`
+}
+
 // Inputs defines the parameters for the Read tool.
 type Inputs struct {
 	// Path is the file path to read.
@@ -24,7 +33,8 @@ type Inputs struct {
 	// LineStart is the starting line number (1-based index).
 	LineStart int `json:"line_start,omitempty" jsonschema:"description=Starting line number (1-based index)" validate:"omitempty,min=1"`
 	// LineEnd is the ending line number (inclusive).
-	LineEnd int `json:"line_end,omitempty" jsonschema:"description=Ending line number (inclusive)" validate:"omitempty,min=1,gtefield=LineStart"`
+	LineEnd int         `json:"line_end,omitempty" jsonschema:"description=Ending line number (inclusive)" validate:"omitempty,min=1,gtefield=LineStart"`
+	Ranges  []LineRange `json:"ranges,omitempty" jsonschema:"description=Exact sections to read instead of a single range" validate:"omitempty,min=1,dive"`
 	// Count indicates whether to return only the total line count.
 	Count bool `json:"count,omitempty" jsonschema:"description=If true, returns the total number of lines in the file" validate:"omitempty"`
 }
@@ -33,7 +43,7 @@ type Inputs struct {
 type Tool struct {
 	tool.Base
 
-	// SmallFileTokens is the token threshold below which line ranges are ignored and the full file is returned.
+	// SmallFileTokens is the token threshold below which a single bounded range is expanded and the full file is returned.
 	// Zero uses the default (2000).
 	SmallFileTokens int
 
@@ -49,27 +59,16 @@ func New(smallFileTokens int, lspManager *lsp.Manager, estimate func(string) int
 		lspManager: lspManager,
 		estimate:   estimate,
 		Text: tool.Text{
-			Description: heredoc.Doc(`
-					Reads the contents of a file at the specified path.
-
-					Returns the content with rows enumerated as '1: line1', '2: line2', etc.
-
-					Specify a range of lines to read using 'line_start' and 'line_end' parameters. Omit to read the full file.
-
-					Set 'count' to true to get the total number of lines in the file.
-				`),
+			Description: "Read numbered lines from a text file. Use Rg for pattern searches.",
 			Usage: heredoc.Doc(`
-					Provide a file path to read its contents.
-
-					Use 'count' first to avoid large outputs. If the size is manageable, always read the full file.
-					If not, use 'line_start' and 'line_end' to read specific line ranges in chunks.
-
-					ONLY use 'line_start' and 'line_end' for large files to read specific sections.
-					For regular files, always read the full content.
+					Use path alone for the whole file, or add line_start and line_end for a section.
+					Small files may be returned in full. Use ranges for exact excerpts. Lines are 1-based and inclusive.
+					Set count to true without any ranges to get just the line count.
 				`),
 			Examples: heredoc.Doc(`
-					{"path": "file.txt"}
 					{"path": "file.txt", "line_start": 10, "line_end": 20}
+					{"path": "file.txt"}
+					{"path": "file.txt", "ranges": [{"line_start": 3, "line_end": 5}, {"line_start": 90, "line_end": 95}]}
 					{"path": "file.txt", "count": true}
 				`),
 		},
@@ -94,6 +93,13 @@ func (t *Tool) Execute(ctx context.Context, args map[string]any) (string, error)
 		return "", err
 	}
 
+	if params.Count && (params.LineStart != 0 || params.LineEnd != 0 || len(params.Ranges) > 0) {
+		return "", errors.New("count cannot be combined with line selection")
+	}
+	if len(params.Ranges) > 0 && (params.LineStart != 0 || params.LineEnd != 0) {
+		return "", errors.New("use either ranges or line_start/line_end")
+	}
+
 	params.Path = tool.ResolvePath(ctx, os.ExpandEnv(params.Path))
 
 	if err := tool.ValidatePath(params.Path); err != nil {
@@ -110,42 +116,40 @@ func (t *Tool) Execute(ctx context.Context, args map[string]any) (string, error)
 	}
 
 	lines := strings.Split(string(data), "\n")
-
+	if lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
 	if params.Count {
-		if len(lines) == 1 && lines[0] == "" {
-			return "0", nil
-		}
-
 		return strconv.Itoa(len(lines)), nil
 	}
 
-	from := max(params.LineStart, 1)
-	to := params.LineEnd
-
-	if from != 1 && to != 0 {
-		threshold := t.SmallFileTokens
-		if threshold == 0 {
-			threshold = 2000
+	ranges := params.Ranges
+	if len(ranges) == 0 {
+		from, to := max(params.LineStart, 1), params.LineEnd
+		if from > 1 && to != 0 && t.estimate != nil {
+			threshold := t.SmallFileTokens
+			if threshold == 0 {
+				threshold = 2000
+			}
+			if t.estimate(string(data)) < threshold {
+				from, to = 1, 0
+			}
 		}
-
-		if t.estimate(string(data)) < threshold {
-			from = 1
-			to = 0
+		if to == 0 {
+			to = len(lines)
 		}
+		ranges = []LineRange{{LineStart: from, LineEnd: to}}
 	}
 
+	// Return overlapping sections once in file order, with original line numbers.
+	slices.SortFunc(ranges, func(a, b LineRange) int { return cmp.Compare(a.LineStart, b.LineStart) })
 	var buf strings.Builder
-
-	for i := 1; i <= len(lines); i++ {
-		if i < from {
-			continue
+	last := 0
+	for _, span := range ranges {
+		for i := max(last+1, span.LineStart); i <= min(span.LineEnd, len(lines)); i++ {
+			fmt.Fprintf(&buf, "%d: %s\n", i, lines[i-1])
+			last = i
 		}
-
-		if to > 0 && i > to {
-			break
-		}
-
-		fmt.Fprintf(&buf, "%d: %s\n", i, lines[i-1])
 	}
 
 	return buf.String(), nil

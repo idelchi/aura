@@ -80,13 +80,13 @@ tools:
   result:
     max_tokens: 20000            # single result token limit (mode: tokens)
     max_percentage: 90           # context fill % limit (mode: percentage)
-  read_small_file_tokens: 4000   # below this, Read tool returns full file ignoring line ranges
+  read_small_file_tokens: 4000   # expand single bounded reads below this threshold
   max_steps: -1                  # -1 = unlimited; positive = normal iterations before wrap-up
   token_budget: 0                # cumulative token limit (input+output); 0 = disabled
   rejection_message:             # error returned when result is rejected (%d = tokens, limit)
     >-
     Error: Tool result too large (%d tokens, limit %d).
-    Try a more specific query or use offset/limit parameters.
+    Narrow the request using the tool's declared parameters.
   bash:
     truncation:
       max_output_bytes: 1048576  # byte cap per stream (stdout/stderr); nil = 1MB default, 0 = disabled

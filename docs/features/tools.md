@@ -29,14 +29,14 @@ remain ordinary responses.
 | ---------------- | ------------------------------------------- | ----------- | -------- |
 | **Bash**         | Shell execution (15s default timeout)       | Yes         | Yes      |
 | **Ask**          | Prompt the user                             | No          | No       |
-| **Read**         | Read file with optional line range          | Yes         | Yes      |
+| **Read**         | Read numbered lines or selected sections    | Yes         | Yes      |
 | **Write**        | Write file (full content)                   | Yes         | No       |
 | **Edit**         | String replacement (old→new)                | Yes         | No       |
 | **Glob**         | Recursive pattern match                     | Yes         | Yes      |
 | **Ls**           | Directory listing                           | Yes         | Yes      |
 | **Mkdir**        | Create directories                          | Yes         | Yes      |
 | **Patch**        | Context-aware diff patching                 | Yes         | No       |
-| **Rg**           | Regex search with line numbers              | Yes         | Yes      |
+| **Rg**           | Regex search with globs and context         | Yes         | Yes      |
 | **WebFetch**     | Fetch URL as markdown/text/HTML             | No          | Yes      |
 | **WebSearch**    | Web search via DuckDuckGo                   | No          | Yes      |
 | **TodoCreate**   | Create or update todo list                  | No          | No       |
@@ -56,6 +56,20 @@ remain ordinary responses.
 | **Query**        | Embedding-based codebase search             | No          | Yes      |
 | **Done**         | Explicit task completion signal             | No          | No       |
 | **Skill**        | Invoke LLM-callable skills by name          | No          | Yes      |
+
+## Searching and reading files
+
+Use `Rg` to find relevant lines. Its optional `glob` filters files and `context` adds neighboring lines. A search
+without matches returns an empty result. Invalid patterns and inaccessible paths report errors.
+
+`Read` accepts a single inclusive, 1-based interval with `line_start` and `line_end`. Either end can be omitted.
+Use `ranges` for exact excerpts, even from small files. Both endpoints are required in each range. Overlapping ranges
+return each line once, in file order. Use `count: true` alone with `path` to request just the line count.
+
+```json
+{"pattern": "func New", "glob": "*.go", "context": 2}
+{"path": "main.go", "ranges": [{"line_start": 1, "line_end": 8}, {"line_start": 60, "line_end": 75}]}
+```
 
 ## Conversation Call Limits
 
@@ -399,7 +413,7 @@ User input messages are guarded separately: rejected if they would push context 
 
 Additional per-tool guards:
 
-- **`read_small_file_tokens`** (default: 2000) — Read ignores line range parameters and returns the full file when estimated token count is below this threshold.
+- **`read_small_file_tokens`** (default: 2000) — Read may expand a single bounded interval to the whole file below this threshold. Explicit `ranges` stay exact.
 - **`webfetch_max_body_size`** (default: 5 MiB) — maximum response body for WebFetch; larger responses are truncated.
 
 Configure in `.aura/config/features/tools.yaml`. See [Features Config]({{ site.baseurl }}/configuration/features#tools).

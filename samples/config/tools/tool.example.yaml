@@ -6,15 +6,12 @@
 # Override a built-in tool's description and usage text.
 Read:
   description: >
-    Read files from the local filesystem. Supports text, images, PDFs, and notebooks.
-    Use offset/limit for large files. Always read before editing.
+    Read a text file with numbered lines. Always read before editing.
   usage: >
-    Provide an absolute file path. Use offset and limit for files over 2000 lines.
-    For PDFs over 10 pages, specify a page range (e.g., pages: "1-5").
+    Provide a path and optional inclusive line_start and line_end. Use ranges for multiple excerpts.
   examples: |
-    Read a full file: { "file_path": "/home/user/project/main.go" }
-    Read lines 50-100: { "file_path": "/home/user/project/main.go", "offset": 50, "limit": 50 }
-    Read PDF pages: { "file_path": "/tmp/report.pdf", "pages": "1-5" }
+    {"path": "main.go"}
+    {"path": "main.go", "line_start": 50, "line_end": 100}
 
 # Replace a built-in tool with a plugin tool of the same name.
 # The plugin must implement Schema() + Execute().

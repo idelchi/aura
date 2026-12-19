@@ -177,7 +177,7 @@ func (t *ToolExecution) ApplyDefaults() error {
 	}
 
 	if t.RejectionMessage == "" {
-		t.RejectionMessage = "Error: Tool result too large (%d tokens, limit %d). Try a more specific query or use offset/limit parameters."
+		t.RejectionMessage = "Error: Tool result too large (%d tokens, limit %d). Narrow the request using the tool's declared parameters."
 	}
 
 	if t.Bash.Truncation.MaxOutputBytes == nil {
