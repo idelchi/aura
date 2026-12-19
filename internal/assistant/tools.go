@@ -554,6 +554,11 @@ func (a *Assistant) executeOne(ctx context.Context, pc preparedCall) execResult 
 // executeTool enforces turn restrictions and the conversation budget at the shared
 // execution boundary, including delegated calls and sandbox child processes.
 func (a *Assistant) executeTool(ctx context.Context, t tool.Tool, args map[string]any) (string, error) {
+	return a.runTool(ctx, t, args, nil)
+}
+
+// runTool shares the session's call limits and confinement with delegated calls.
+func (a *Assistant) runTool(ctx context.Context, t tool.Tool, args map[string]any, child *config.Features) (string, error) {
 	var err error
 	t, args, err = tool.Prepare(t, args)
 	if err != nil {
@@ -567,21 +572,33 @@ func (a *Assistant) executeTool(ctx context.Context, t tool.Tool, args map[strin
 		if so, ok := t.(tool.SandboxOverride); ok {
 			sandboxable = so.Sandboxable()
 		}
-		if a.toggles.sandbox && sandboxable {
-			return a.executeSandboxed(ctx, t.Name(), args)
+		if sandboxable && (a.toggles.sandbox || (child != nil && child.Sandbox.IsEnabled() && sandbox.IsAvailable())) {
+			return a.executeSandboxed(ctx, t.Name(), args, child)
 		}
 		return t.Execute(ctx, args)
 	})
 }
 
 // executeSandboxed runs a tool via self-re-exec with Landlock sandboxing.
-func (a *Assistant) executeSandboxed(ctx context.Context, toolName string, args map[string]any) (string, error) {
+func (a *Assistant) executeSandboxed(ctx context.Context, toolName string, args map[string]any, child *config.Features) (string, error) {
 	argsJSON, err := json.Marshal(args)
 	if err != nil {
 		return "", fmt.Errorf("marshaling arguments: %w", err)
 	}
 
-	restrictions := a.cfg.EffectiveRestrictions()
+	// Landlock stacks rulesets by intersection. A child cannot relax the
+	// session's policy, and a read-only child keeps its own narrower permissions.
+	var scopes []sandbox.ExecSpec
+	if a.toggles.sandbox {
+		scopes = append(scopes, a.cfg.EffectiveRestrictions())
+	}
+	execution := a.cfg.Features.ToolExecution
+	if child != nil {
+		execution = child.ToolExecution
+		if child.Sandbox.IsEnabled() {
+			scopes = append(scopes, child.Sandbox.EffectiveRestrictions())
+		}
+	}
 
 	// Root flags must come before the subcommand (Local: true).
 	var cmdArgs []string
@@ -603,18 +620,20 @@ func (a *Assistant) executeSandboxed(ctx context.Context, toolName string, args 
 	// The parent selected this argument schema using resolved agent/mode/task
 	// settings. A fresh child must execute the same schema, even when the global
 	// configuration selects the other form.
-	cmdArgs = append(cmdArgs, "--override", fmt.Sprintf("features.tools.edit_multiple=%t", a.cfg.Features.ToolExecution.EditMultipleEnabled()))
+	cmdArgs = append(cmdArgs, "--override", fmt.Sprintf("features.tools.edit_multiple=%t", execution.EditMultipleEnabled()))
 
 	// Subcommand + subcommand-specific flags.
 	cmdArgs = append(cmdArgs, "tools", "--json", "--raw", "-H")
 
 	// The session launcher applies the signal scope once. Reapplying it in
 	// each child would prevent later Bash calls from signaling earlier ones.
-	shared := restrictions.Signals != nil && *restrictions.Signals && sandbox.ABI() >= 6
+	shared := a.toggles.sandbox && scopes[0].Signals != nil && *scopes[0].Signals && sandbox.ABI() >= 6
 	if shared {
-		restrictions.Signals = nil
+		for i := range scopes {
+			scopes[i].Signals = nil
+		}
 	}
-	spec, err := json.Marshal(restrictions)
+	spec, err := json.Marshal(scopes)
 	if err != nil {
 		return "", fmt.Errorf("encoding sandbox policy: %w", err)
 	}
@@ -1118,14 +1137,21 @@ func (a *Assistant) ExecuteSubTool(ctx context.Context, toolName string, args ma
 
 // CheckPaths validates that all paths a tool will access are allowed by the sandbox.
 func (a *Assistant) CheckPaths(read, write []string) error {
+	return checkPaths(a.resolved.sandbox, read, write)
+}
+
+func checkPaths(sb *sandbox.Sandbox, read, write []string) error {
+	if sb == nil {
+		return nil
+	}
 	for _, p := range read {
-		if !a.resolved.sandbox.CanRead(p) {
+		if !sb.CanRead(p) {
 			return fmt.Errorf("sandbox: read access denied for %q", p)
 		}
 	}
 
 	for _, p := range write {
-		if !a.resolved.sandbox.CanWrite(p) {
+		if !sb.CanWrite(p) {
 			return fmt.Errorf("sandbox: write access denied for %q", p)
 		}
 	}

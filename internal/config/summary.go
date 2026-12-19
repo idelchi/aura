@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -132,6 +133,12 @@ func (f Features) SummaryDisplay() string {
 			kv("max_length", strconv.Itoa(f.Title.MaxLength)),
 		)
 	}
+
+	write("subagent",
+		kv("default_agent", f.Subagent.DefaultAgent),
+		kv("model", cmp.Or(f.Subagent.Model, "fixed")),
+		kv("max_steps", strconv.Itoa(f.Subagent.MaxSteps)),
+	)
 
 	// vision
 	write("vision", kv("agent", f.Vision.Agent))

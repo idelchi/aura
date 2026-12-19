@@ -222,6 +222,7 @@ func TestFeaturesValidateResolvedToolExecution(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			tt.feature.Subagent.MaxSteps = 25
 			err := tt.feature.ValidateResolved()
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("ValidateResolved() error = %v, wantErr %v", err, tt.wantErr)

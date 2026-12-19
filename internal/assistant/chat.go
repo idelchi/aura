@@ -7,7 +7,6 @@ import (
 
 	"github.com/idelchi/aura/internal/debug"
 	"github.com/idelchi/aura/pkg/llm/message"
-	"github.com/idelchi/aura/pkg/llm/request"
 	"github.com/idelchi/aura/pkg/llm/thinking"
 	"github.com/idelchi/aura/pkg/truncate"
 	"github.com/idelchi/aura/sdk"
@@ -76,15 +75,10 @@ func (a *Assistant) chat(ctx context.Context) (message.Message, error) {
 	history = history.WithToolImages(a.visionRoute().Native)
 	tools := agentTools.Schemas()
 
-	req := request.Request{
-		Model:          a.resolved.model.Deref(),
-		Think:          a.agent.Model.Think.Ptr(),
-		Messages:       history,
-		ContextLength:  a.agent.Model.Context,
-		Tools:          tools,
-		Generation:     a.agent.Model.Generation,
-		ResponseFormat: a.agent.ResponseFormat,
-	}
+	req := a.agent.Model.Request(a.resolved.model.Deref())
+	req.Messages = history
+	req.Tools = tools
+	req.ResponseFormat = a.agent.ResponseFormat
 
 	lastRole := "none"
 

@@ -274,20 +274,25 @@ func Command(flags *core.Flags) *cli.Command {
 					readWritePaths = []string{}
 				}
 
-				// Apply sandbox right before execution
-				spec := sandbox.ExecSpec{Restrictions: sandbox.Restrictions{ReadOnly: readOnlyPaths, ReadWrite: readWritePaths}}
+				// Apply each scope independently so delegated tools are confined by both roles.
+				var scopes []sandbox.ExecSpec
 				switch {
 				case tf.SandboxSpec != "":
-					if err := json.Unmarshal([]byte(tf.SandboxSpec), &spec); err != nil {
+					if err := json.Unmarshal([]byte(tf.SandboxSpec), &scopes); err != nil {
 						return core.OutputSetupError(cmd.Writer, tf.JSON, err)
+					}
+					if len(scopes) == 0 {
+						return core.OutputSetupError(cmd.Writer, tf.JSON, fmt.Errorf("missing sandbox policy"))
 					}
 				case tf.Sandbox:
 					if tf.RO || len(readOnlyPaths) > 0 || len(readWritePaths) > 0 {
 						return core.OutputSetupError(cmd.Writer, tf.JSON, fmt.Errorf("--sandbox cannot be combined with explicit paths or --ro"))
 					}
-					spec = cfg.EffectiveRestrictions()
+					scopes = append(scopes, cfg.EffectiveRestrictions())
+				case len(readOnlyPaths) > 0 || len(readWritePaths) > 0:
+					scopes = append(scopes, sandbox.ExecSpec{Restrictions: sandbox.Restrictions{ReadOnly: readOnlyPaths, ReadWrite: readWritePaths}})
 				}
-				if tf.Sandbox || tf.SandboxSpec != "" || len(readOnlyPaths) > 0 || len(readWritePaths) > 0 {
+				for _, spec := range scopes {
 					if err := applySandbox(cmd.Writer, spec, tf.Headless); err != nil {
 						return core.OutputSetupError(cmd.Writer, tf.JSON, err)
 					}

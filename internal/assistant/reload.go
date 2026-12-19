@@ -74,8 +74,7 @@ func (a *Assistant) reloadConfig(existing *config.Config) error {
 // and permitted MCP sessions. Reassembly restores built-ins when an overriding
 // plugin is deselected as well as removing that plugin's exported tools.
 func (a *Assistant) rebuildTools(cfg config.Config) error {
-	// Rebuild tools — re-inject existing Task/Batch rather than creating new ones.
-	if _, err := assemble.Tools(assemble.Params{
+	registry, err := assemble.Tools(assemble.Params{
 		Config:        cfg,
 		Paths:         a.paths,
 		Runtime:       a.rt,
@@ -84,10 +83,13 @@ func (a *Assistant) rebuildTools(cfg config.Config) error {
 		PluginCache:   a.tools.plugins,
 		LSPManager:    a.tools.lsp,
 		Estimate:      a.estimator.EstimateLocal,
-		ExistingTask:  a.tools.task,
 		ExistingBatch: a.tools.batch,
-	}); err != nil {
+	})
+	if err != nil {
 		return fmt.Errorf("rebuilding tools: %w", err)
+	}
+	if registry.Task != nil {
+		registry.Task.Run = a.RunSubagent
 	}
 
 	// Re-inject MCP tools from sessions that pass the current filter.

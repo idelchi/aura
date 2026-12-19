@@ -148,7 +148,9 @@ func registerPluginTools(ts *tool.Tools, pluginCache *plugins.Cache) error {
 			ts.Remove(pt.Name())
 		}
 
-		ts.Add(pt)
+		// ToolDefs may customize text concurrently in separate delegations.
+		local := *pt
+		ts.Add(&local)
 	}
 
 	return nil

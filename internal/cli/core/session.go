@@ -20,7 +20,6 @@ import (
 	"github.com/idelchi/aura/internal/session"
 	"github.com/idelchi/aura/internal/slash"
 	"github.com/idelchi/aura/internal/slash/commands"
-	"github.com/idelchi/aura/internal/subagent"
 	"github.com/idelchi/aura/internal/todo"
 	"github.com/idelchi/aura/internal/tools/ask"
 	"github.com/idelchi/aura/internal/tools/assemble"
@@ -501,10 +500,6 @@ func NewAssistant(
 		OverrideNodes:       overrideNodes,
 	}
 
-	if taskTool != nil {
-		p.TaskTool = taskTool
-	}
-
 	p.BatchTool = batchTool
 
 	asst, err := assistant.New(p)
@@ -524,9 +519,7 @@ func NewAssistant(
 
 	// Wire Task tool callback — must happen after assistant construction.
 	if taskTool != nil {
-		taskTool.Run = func(ctx context.Context, agentName, prompt string) (subagent.Result, error) {
-			return asst.RunSubagent(ctx, agentName, prompt)
-		}
+		taskTool.Run = asst.RunSubagent
 	}
 
 	// Wire Batch tool callbacks — must happen after assistant construction.

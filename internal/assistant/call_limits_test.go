@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/idelchi/aura/internal/calllimit"
+	"github.com/idelchi/aura/internal/config"
 	"github.com/idelchi/aura/internal/session"
 	"github.com/idelchi/aura/internal/slash/commands"
 	"github.com/idelchi/aura/pkg/llm/tool/call"
@@ -35,7 +36,7 @@ func TestCallLimitsExecutionPaths(t *testing.T) {
 	if _, err := a.ExecuteSubTool(t.Context(), "SelectionProbe", nil); err == nil || !strings.Contains(err.Error(), "not executed") {
 		t.Fatalf("Batch bypass: %v", err)
 	}
-	delegated := a.subagentExecuteOverride(nil)
+	delegated := a.subagentExecuteOverride(config.Features{})
 	if _, err := delegated(t.Context(), probe, nil); err == nil {
 		t.Fatal("delegation bypass")
 	}
@@ -80,7 +81,7 @@ func TestChildCallLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	execute := a.subagentExecuteOverride(calllimit.Rules{"SelectionProbe": {Max: 1}})
+	execute := a.subagentExecuteOverride(config.Features{ToolExecution: config.ToolExecution{CallLimits: calllimit.Rules{"SelectionProbe": {Max: 1}}}})
 	if _, err := execute(context.Background(), probe, nil); err != nil {
 		t.Fatal(err)
 	}

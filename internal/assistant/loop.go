@@ -918,7 +918,7 @@ func (a *Assistant) runDirectiveBash(ctx context.Context, command string) (strin
 	execCtx := tool.WithWorkDir(ctx, a.effectiveWorkDir())
 
 	if a.toggles.sandbox {
-		return a.executeSandboxed(execCtx, "Bash", map[string]any{"command": command})
+		return a.executeSandboxed(execCtx, "Bash", map[string]any{"command": command}, nil)
 	}
 
 	return bash.New(cfg.Truncation, cfg.Rewrite).Execute(execCtx, map[string]any{"command": command})

@@ -3,6 +3,7 @@
 package task
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -49,12 +50,10 @@ func New(agents []AgentInfo) *Tool {
 	t := &Tool{
 		Text: tool.Text{
 			Usage: heredoc.Doc(`
-					Use this tool to delegate complex or independent subtasks to a subagent:
-					- Codebase exploration and research
-					- Multi-file code changes
-					- Any task that benefits from isolated context
+					Give the subagent a self-contained question, relevant paths and the result you need.
+					It cannot see your conversation. Choose an available role suited to the work or omit agent for the default.
 				`),
-			Examples: `{"description": "Find auth handlers", "prompt": "Find all HTTP handler functions related to authentication. List file paths and function names.", "agent": "explore"}`,
+			Examples: `{"description": "Find auth handlers", "prompt": "Find all HTTP handler functions related to authentication. List file paths and function names."}`,
 		},
 		Agents: agents,
 	}
@@ -110,12 +109,11 @@ func (t *Tool) Execute(ctx context.Context, args map[string]any) (string, error)
 func FormatResult(agent string, r subagent.Result) string {
 	var sb strings.Builder
 
-	label := agent
-	if label == "" {
-		label = "default"
+	status := "completed in"
+	if r.Incomplete {
+		status = "stopped after"
 	}
-
-	fmt.Fprintf(&sb, "[Subagent %q completed in %d tool calls", label, r.ToolCalls)
+	fmt.Fprintf(&sb, "[Subagent %q %s %d tool calls", cmp.Or(r.Agent, agent, "default"), status, r.ToolCalls)
 
 	if len(r.Tools) > 0 {
 		sb.WriteString(" (")

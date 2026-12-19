@@ -157,7 +157,8 @@ plugins:
 # Subagent — Task tool configuration
 subagent:
   max_steps: -1                  # -1 = unlimited; positive = max subagent round-trips
-  default_agent: explore         # agent to use when Task tool doesn't specify one (empty = parent agent)
+  default_agent: Explore         # role for Task calls without an agent (empty = parent role)
+  model: fixed                  # parent uses the caller’s model for the default role, fixed uses the role’s own model
 
 # MCP server filtering.
 mcp:

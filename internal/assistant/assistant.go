@@ -26,7 +26,6 @@ import (
 	"github.com/idelchi/aura/internal/tools/ask"
 	"github.com/idelchi/aura/internal/tools/batch"
 	"github.com/idelchi/aura/internal/tools/filetime"
-	"github.com/idelchi/aura/internal/tools/task"
 	"github.com/idelchi/aura/internal/ui"
 	"github.com/idelchi/aura/pkg/llm/model"
 	"github.com/idelchi/aura/pkg/llm/request"
@@ -112,7 +111,6 @@ type streamState struct {
 
 // toolState groups tool/plugin infrastructure.
 type toolState struct {
-	task          *task.Tool       // Task meta-tool (nil when no subagent agents)
 	batch         *batch.Tool      // Batch meta-tool
 	loaded        map[string]bool  // deferred tools loaded via LoadTools this session
 	deferred      tool.Tools       // current deferred set (updated each rebuildState)
@@ -262,9 +260,6 @@ type Params struct {
 	InvocationOverrides agent.Overrides
 	OverrideNodes       override.Nodes // pre-parsed --override + --max-steps + --token-budget
 
-	// Task tool (nil if no subagent agents).
-	TaskTool *task.Tool
-
 	// Batch tool (always present).
 	BatchTool *batch.Tool
 }
@@ -326,7 +321,6 @@ func New(p Params) (*Assistant, error) {
 			done:    make(chan struct{}, 1),
 		},
 		tools: toolState{
-			task:      p.TaskTool,
 			batch:     p.BatchTool,
 			todo:      p.Todo,
 			injectors: registry,

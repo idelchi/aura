@@ -33,7 +33,7 @@ func TestToolBindingsLifecycle(t *testing.T) {
 				return a.ExecuteSubTool(t.Context(), "Bash", map[string]any{"command": "printf wrong"})
 			},
 			"delegate": func() (string, error) {
-				return a.subagentExecuteOverride(nil)(t.Context(), probe, map[string]any{"command": "printf wrong"})
+				return a.subagentExecuteOverride(config.Features{})(t.Context(), probe, map[string]any{"command": "printf wrong"})
 			},
 		} {
 			output, err := execute()

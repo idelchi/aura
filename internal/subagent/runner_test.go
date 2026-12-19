@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/idelchi/aura/internal/config"
 	"github.com/idelchi/aura/internal/hooks"
 	"github.com/idelchi/aura/internal/subagent"
 	"github.com/idelchi/aura/internal/tools/filetime"
@@ -150,7 +151,7 @@ func newRunner(p providers.Provider, tools tool.Tools) *subagent.Runner {
 	return &subagent.Runner{
 		Provider: p,
 		Tools:    tools,
-		Model:    model.Model{ContextLength: 8192},
+		Request:  request.Request{Model: model.Model{ContextLength: 8192}},
 		Events:   nil,
 		MaxSteps: 10,
 		Estimate: stubEstimate,
@@ -274,7 +275,7 @@ func TestRunMaxStepsExceeded(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if !strings.Contains(result.Text, "[budget exhausted") {
+	if !result.Incomplete || !strings.Contains(result.Text, "[budget exhausted") {
 		t.Errorf("Text = %q, want to contain '[budget exhausted'", result.Text)
 	}
 }
@@ -776,5 +777,58 @@ func TestSubagentImageIsolation(t *testing.T) {
 		if len(parent) != 0 || (len(history[len(history)-1].Images) > 0) != native {
 			t.Fatalf("images routed to the wrong context (native=%v)", native)
 		}
+	}
+}
+
+func TestUnlimitedDelegationLoadsOwnTools(t *testing.T) {
+	t.Parallel()
+	probe := &fakeTool{name: "Probe", output: "found"}
+	p := &fakeProvider{responses: []message.Message{
+		toolCallMsg("load", "LoadTools", map[string]any{"tools": []any{"Probe"}}),
+		toolCallMsg("probe", "Probe", nil),
+		textMsg("done"),
+	}}
+	r := newRunner(p, nil)
+	r.MaxSteps = -1
+	r.Deferred = tool.Tools{probe}
+	result, err := r.Run(t.Context(), "go")
+	if err != nil || result.Text != "done" || !probe.executed || len(p.requests) != 3 {
+		t.Fatalf("delegation: %+v, err=%v, requests=%d", result, err, len(p.requests))
+	}
+	if len(p.requests[0].Tools) != 1 || p.requests[0].Tools[0].Name != "LoadTools" || len(p.requests[1].Tools) != 2 {
+		t.Fatal("deferred tool was not scoped to subsequent requests")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := r.Run(ctx, "again"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled unlimited delegation: %v", err)
+	}
+}
+
+func TestSubagentPolicies(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		policies []config.ToolPolicy
+		want     string
+	}{
+		{"denied by parent", []config.ToolPolicy{{Deny: []string{"Bash:blocked *"}}, {Auto: []string{"Bash"}}}, "denied by policy"},
+		{"denied by child", []config.ToolPolicy{{Auto: []string{"Bash"}}, {Deny: []string{"Bash"}}}, "denied by policy"},
+		{"interactive", []config.ToolPolicy{{Confirm: []string{"Bash"}}}, "cannot request confirmation"},
+		{"approved", []config.ToolPolicy{{Confirm: []string{"Bash"}, Auto: []string{"Bash:blocked test"}}}, "executed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			probe := &fakeTool{name: "Bash", output: "executed"}
+			p := &fakeProvider{responses: []message.Message{toolCallMsg("one", "Bash", map[string]any{"command": "blocked test"}), textMsg("done")}}
+			r := newRunner(p, tool.Tools{probe})
+			r.Policies = tc.policies
+			if _, err := r.Run(t.Context(), "go"); err != nil {
+				t.Fatal(err)
+			}
+			msgs := p.requests[1].Messages
+			if !strings.Contains(msgs[len(msgs)-1].Content, tc.want) || probe.executed != (tc.want == "executed") {
+				t.Fatalf("unexpected policy outcome: executed=%v, result=%s", probe.executed, msgs[len(msgs)-1].Content)
+			}
+		})
 	}
 }

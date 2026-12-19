@@ -114,3 +114,12 @@ func TestFormatResultSingleTool(t *testing.T) {
 		t.Errorf("missing '(Bash x1)', got: %s", got)
 	}
 }
+
+func TestFormatResultIncomplete(t *testing.T) {
+	t.Parallel()
+
+	got := task.FormatResult("", subagent.Result{Agent: "Explore", Incomplete: true, ToolCalls: 2})
+	if !strings.Contains(got, "[Subagent \"Explore\" stopped after 2 tool calls") {
+		t.Errorf("wrong role or completion status: %s", got)
+	}
+}

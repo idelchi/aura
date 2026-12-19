@@ -335,15 +335,30 @@ Run `/tools debug` to see all tools with their include/exclude status and the re
 
 ## Task
 
-The `Task` tool delegates work to a subagent in an isolated context. Registered only when at least one agent has `subagent: true` in its frontmatter.
+`Task` delegates a self-contained request to a separate conversation. Mark at least one agent with `subagent: true`
+to register the tool. Aura refreshes the available roles when it reloads the configuration.
 
 | Param         | Required | Description                                                     |
 | ------------- | -------- | --------------------------------------------------------------- |
 | `description` | yes      | Short summary (3–5 words)                                       |
 | `prompt`      | yes      | Full task description                                           |
-| `agent`       | no       | Subagent type; defaults to `default_agent`, then parent's agent |
+| `agent`       | no       | Registered role. Defaults to `default_agent`, then caller's role |
 
-Multiple `Task` calls in a single response execute in parallel.
+For example, a caller can delegate a search without naming a model or giving the explorer its own conversation history.
+
+```json
+{"description":"Locate auth handlers","prompt":"Find the login handlers under internal/ and report file names and lines."}
+```
+
+The caller's `features.subagent.model` selects the role's model (`fixed`) or the caller's (`parent`). The role
+resolves its own tools within the session's available set. It has a private todo list,
+read tracker and deferred tool selection. It cannot use `Task`, `Batch`, `Ask` or `Done`. Both the caller's and the
+role's tool policies, call limits and applicable sandbox restrictions apply. Calls requiring confirmation are rejected.
+The child runs its configured pre- and post-tool hooks. Its loop does not run conversation injectors or model-based
+guardrail checks on individual child calls.
+
+Multiple `Task` calls can run in parallel. They share the working directory, so keep concurrent writes independent.
+The caller sees the role's final answer and tool counts. A step limit produces a marked partial result.
 
 ## Batch
 

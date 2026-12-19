@@ -16,12 +16,11 @@ import (
 	"github.com/idelchi/aura/internal/lsp"
 	"github.com/idelchi/aura/internal/tools"
 	"github.com/idelchi/aura/internal/tools/filetime"
+	"github.com/idelchi/aura/internal/tools/loadtools"
 	"github.com/idelchi/aura/internal/tools/vision"
 	"github.com/idelchi/aura/pkg/llm/message"
-	"github.com/idelchi/aura/pkg/llm/model"
 	"github.com/idelchi/aura/pkg/llm/request"
 	"github.com/idelchi/aura/pkg/llm/stream"
-	"github.com/idelchi/aura/pkg/llm/thinking"
 	"github.com/idelchi/aura/pkg/llm/tool"
 	"github.com/idelchi/aura/pkg/llm/tool/call"
 	"github.com/idelchi/aura/pkg/llm/usage"
@@ -38,6 +37,10 @@ type ResultGuardFunc func(ctx context.Context, toolName, result string, imageTok
 
 // Result is the outcome of a subagent run.
 type Result struct {
+	// Agent is the resolved role, including when the caller omitted its name.
+	Agent string
+	// Incomplete indicates the runner stopped before a final answer.
+	Incomplete bool
 	// Text is the final assistant response (from the turn with no tool calls).
 	Text string
 	// ToolCalls is the total number of tool calls executed.
@@ -58,16 +61,16 @@ type Runner struct {
 	Tools tool.Tools
 	// Prompt is the system prompt for the subagent.
 	Prompt string
-	// Model is the resolved model to use for requests.
-	Model model.Model
+	// Request holds the resolved model and generation settings for every turn.
+	Request request.Request
+	// Deferred contains only tools selected for this role.
+	Deferred tool.Tools
+	// Policies are enforced independently so one role cannot approve another's restrictions.
+	Policies []config.ToolPolicy
 	// Events receives conversation events (can be a no-op sink).
 	Events conversation.EventSink
 	// MaxSteps caps the total number of LLM round-trips to prevent runaway loops.
 	MaxSteps int
-	// Think configures reasoning mode for requests (nil = off).
-	Think *thinking.Value
-	// ContextLength overrides the model's default context window. Zero = use Model.ContextLength.
-	ContextLength int
 	// ExecuteOverride replaces execution for all tools (including budget and sandbox policy).
 	// If nil, all tools execute directly via t.Execute().
 	ExecuteOverride func(ctx context.Context, t tool.Tool, args map[string]any) (string, error)
@@ -84,9 +87,8 @@ type Runner struct {
 	CWD string
 	// Estimate is the token estimation function.
 	Estimate func(string) int
-	// Features is the child's resolved feature set (global → agent → mode).
-	// Used by downstream behavior (bash truncation, etc.).
-	Features config.Features
+	// Agent identifies the role that produced the result.
+	Agent string
 	// ReadBeforePolicy is the resolved read-before enforcement policy for this subagent.
 	// Created from the child's config, with parent's runtime override taking precedence.
 	ReadBeforePolicy tool.ReadBeforePolicy
@@ -95,7 +97,7 @@ type Runner struct {
 // Run executes the subagent loop: sends the prompt, iterates tool calls, and returns
 // the final text response when the LLM produces a turn with no tool calls.
 func (r *Runner) Run(ctx context.Context, prompt string) (Result, error) {
-	debug.Log("[subagent] starting: model=%s tools=%d maxSteps=%d", r.Model.Name, len(r.Tools), r.MaxSteps)
+	debug.Log("[subagent] starting: model=%s tools=%d maxSteps=%d", r.Request.Model.Name, len(r.Tools), r.MaxSteps)
 
 	var systemTokens int
 
@@ -120,21 +122,34 @@ func (r *Runner) Run(ctx context.Context, prompt string) (Result, error) {
 	builder.AddUserMessage(ctx, prompt, 0)
 
 	result := Result{
-		Tools: make(map[string]int),
+		Agent:      r.Agent,
+		Incomplete: true,
+		Tools:      make(map[string]int),
 	}
 
-	contextLength := r.ContextLength
-	if contextLength == 0 {
-		contextLength = int(r.Model.ContextLength)
+	// Load deferred tools into this conversation only. Never call the parent's LoadTools callback.
+	if len(r.Deferred) != 0 {
+		r.Tools.Add(loadtools.New(r.Deferred, func(names []string) error {
+			for _, name := range names {
+				t, err := r.Deferred.Get(name)
+				if err != nil {
+					return err
+				}
+				r.Tools.Add(t)
+			}
+			return nil
+		}))
 	}
 
-	for step := range r.MaxSteps {
-		req := request.Request{
-			Model:         r.Model,
-			Think:         r.Think,
-			Messages:      builder.History().ForLLM().WithToolImages(r.Vision.Native),
-			ContextLength: contextLength,
-			Tools:         r.Tools.Schemas(),
+	for step := 0; r.MaxSteps == -1 || step < r.MaxSteps; step++ {
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
+		req := r.Request
+		req.Messages = builder.History().ForLLM().WithToolImages(r.Vision.Native)
+		req.Tools = r.Tools.Schemas()
+		if req.ContextLength == 0 {
+			req.ContextLength = int(req.Model.ContextLength)
 		}
 
 		resp, u, err := r.Provider.Chat(ctx, req, stream.Func(nil))
@@ -149,6 +164,7 @@ func (r *Runner) Run(ctx context.Context, prompt string) (Result, error) {
 
 		if len(resp.Calls) == 0 {
 			result.Text = resp.Content
+			result.Incomplete = false
 			debug.Log(
 				"[subagent] complete: steps=%d totalCalls=%d responseLen=%d",
 				step+1,
@@ -196,7 +212,7 @@ func lastAssistantContent(history message.Messages) string {
 //
 // Intentional divergences from the assistant's executeTools() (tools.go):
 //   - No UI events (SpinnerMessage, CompleteToolCall) — runner is headless
-//   - No tool policy (confirm/deny/auto) — subagents are non-interactive
+//   - No interactive approval — calls requiring confirmation are rejected
 //   - No guardrail checks — subagents are trusted internal calls
 //   - No injectors (AfterToolExecution) — runner has no injector registry
 //   - No session stats (RecordToolCall/RecordToolError) — runner uses simple counters on Result
@@ -214,6 +230,18 @@ func (r *Runner) executeToolCall(ctx context.Context, builder *conversation.Buil
 	if err != nil {
 		builder.AddToolResult(ctx, tc.Name, tc.ID, fmt.Sprintf("Error: %v", err), 0)
 		return
+	}
+
+	for _, policy := range r.Policies {
+		switch policy.Evaluate(tc.Name, tc.Arguments) {
+		case config.PolicyDeny:
+			err := config.DenyError(policy.DenyingPattern(tc.Name, tc.Arguments))
+			builder.AddToolResult(ctx, tc.Name, tc.ID, "Error: "+err.Error(), 0)
+			return
+		case config.PolicyConfirm:
+			builder.AddToolResult(ctx, tc.Name, tc.ID, "Error: subagents cannot request confirmation for "+tc.Name, 0)
+			return
+		}
 	}
 
 	// Inject workdir into context so tools resolve paths against the correct directory.

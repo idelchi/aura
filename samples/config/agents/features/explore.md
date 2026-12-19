@@ -1,6 +1,6 @@
 ---
 name: Explore
-description: Read-only repository investigation using Qwen 3.5 9B through local Ollama.
+description: Read-only repository investigation. Return evidence with file paths and line numbers.
 model:
   provider: ollama
   name: qwen3.5:9b-q8_0
@@ -18,7 +18,6 @@ tools:
     - Read
     - Glob
     - Rg
-    - Bash
     - Skill
     - WebFetch
     - WebSearch
@@ -26,3 +25,5 @@ hide: true
 subagent: true
 fallback: []
 ---
+Investigate the requested question. Cite the relevant files and lines, distinguish observations from guesses, and
+report any gaps. Your caller only receives your final answer.

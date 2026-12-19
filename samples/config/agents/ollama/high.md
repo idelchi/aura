@@ -9,6 +9,8 @@ mode: Edit
 tools:
   disabled: []
 features:
+  subagent:
+    model: parent
   estimation:
     method: native
 ---

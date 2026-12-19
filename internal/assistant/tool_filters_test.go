@@ -95,8 +95,11 @@ func TestToolFilterHookLifecycle(t *testing.T) {
 				t.Fatal(err)
 			}
 			for name, execute := range map[string]func() error{
-				"batch":    func() error { _, err := a.ExecuteSubTool(t.Context(), "SelectionProbe", nil); return err },
-				"delegate": func() error { _, err := a.subagentExecuteOverride(nil)(t.Context(), probe, nil); return err },
+				"batch": func() error { _, err := a.ExecuteSubTool(t.Context(), "SelectionProbe", nil); return err },
+				"delegate": func() error {
+					_, err := a.subagentExecuteOverride(config.Features{})(t.Context(), probe, nil)
+					return err
+				},
 				"sandbox": func() error {
 					a.toggles.sandbox = true
 					defer func() { a.toggles.sandbox = false }()

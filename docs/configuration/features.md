@@ -233,11 +233,34 @@ sandbox:
 
 **File:** `features/subagent.yaml`
 
+The caller chooses a default role for `Task` and how to run it. For example, give `Explore` a small model and mark
+it with `subagent: true`. Hosted callers can delegate to that model with these settings in `features/subagent.yaml`.
+
 ```yaml
 subagent:
+  default_agent: Explore
+  model: fixed
   max_steps: 25
-  default_agent: "" # agent for Task tool calls; empty = parent agent
 ```
+
+For local inference, the caller can reuse its active model to avoid loading another one. Add this to the **calling
+agent's** frontmatter. The same Explore file serves both callers.
+
+```yaml
+features:
+  subagent:
+    model: parent
+```
+
+- `fixed` (default) uses the selected role's model configuration.
+- `parent` takes the caller's effective provider, model name, context length, reasoning and generation settings together,
+  including runtime overrides. Sampling settings from the role are discarded. A router still decides where an alias runs.
+- Omitting `agent` in Task or naming the default role explicitly has the same effect. With no `default_agent`, the
+  caller's role is the default. Naming a different registered specialist always selects its own model.
+- The role keeps its system prompt, instructions, mode, response format and tools in either case. Its conversation starts
+  with the delegated prompt. It receives no transcript from the caller.
+- The caller's `subagent.max_steps` limits model round trips per delegation. The built-in default is 25. Set `-1` for
+  unlimited steps. Cancellation still stops the run. The starter configuration uses `Explore` and unlimited steps.
 
 ## Plugins
 

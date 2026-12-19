@@ -29,9 +29,7 @@ type Params struct {
 	LSPManager  *lsp.Manager
 	Estimate    func(string) int // from estimator.EstimateLocal
 
-	// Existing tools to re-inject instead of creating new ones (reload path).
-	// When nil, new instances are created from config.
-	ExistingTask  *task.Tool
+	// Preserve the session's wired Batch callbacks on reload.
 	ExistingBatch *batch.Tool
 
 	// When true, adds Done(nil) and Ask(nil) for display/inspection.
@@ -49,7 +47,7 @@ type Result struct {
 //
 // Pipeline:
 //  1. tools.All() — built-in + plugin + Skill + ToolDefs + availability filter
-//  2. Task tool — re-inject existing or create from subagent agents
+//  2. Task tool — discover the currently available roles
 //  3. Batch tool — re-inject existing or create new
 //  4. Display tools — Done(nil) + Ask(nil) when ForDisplay is set
 //  5. ToolDefs.Apply — catches Task, Batch, and display tools
@@ -60,29 +58,21 @@ func Tools(p Params) (Result, error) {
 		return Result{}, err
 	}
 
-	// Task tool: re-inject existing or discover subagent agents and create.
+	// Rebuild the description when roles are added, changed or removed.
 	var taskTool *task.Tool
+	var agentInfos []task.AgentInfo
 
-	if p.ExistingTask != nil {
-		taskTool = p.ExistingTask
-	} else {
-		var agentInfos []task.AgentInfo
+	for _, name := range p.Config.Agents.Filter(config.Agent.IsSubagent).Names() {
+		ag := p.Config.Agents.Get(name)
 
-		for _, name := range p.Config.Agents.Filter(config.Agent.IsSubagent).Names() {
-			ag := p.Config.Agents.Get(name)
-
-			agentInfos = append(agentInfos, task.AgentInfo{
-				Name:        ag.Metadata.Name,
-				Description: ag.Metadata.Description,
-			})
-		}
-
-		if len(agentInfos) > 0 {
-			taskTool = task.New(agentInfos)
-		}
+		agentInfos = append(agentInfos, task.AgentInfo{
+			Name:        ag.Metadata.Name,
+			Description: ag.Metadata.Description,
+		})
 	}
 
-	if taskTool != nil {
+	if len(agentInfos) > 0 {
+		taskTool = task.New(agentInfos)
 		all.Add(taskTool)
 	}
 

@@ -130,11 +130,11 @@ func New(
 		}
 
 		if o.Generation != nil {
-			if model.Generation == nil {
-				model.Generation = &generation.Generation{}
-			}
-
-			model.Generation.Merge(o.Generation)
+			// The profile can also be used independently by a delegated agent.
+			merged := &generation.Generation{}
+			merged.Merge(model.Generation)
+			merged.Merge(o.Generation)
+			model.Generation = merged
 		}
 	}
 
