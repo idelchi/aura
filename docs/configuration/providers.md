@@ -161,6 +161,9 @@ codex:
 
 ## Local servers and gateways
 
+For Chat Completions, Aura forwards explicitly configured `seed`, `stop` and `top_k`. Set `top_k` only on servers
+that support this extension. Responses requests omit all three.
+
 For the `openai` type, `generation.think_budget` is forwarded as the
 `thinking_budget_tokens` extension on both Chat Completions and Responses requests.
 Use it with a compatible backend; the OpenAI API itself does not support this numeric

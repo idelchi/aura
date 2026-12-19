@@ -117,8 +117,23 @@ func (c *Client) Stream(ctx context.Context, req request.Request, call fantasy.C
 			sdkOpts = append(sdkOpts, option.WithJSONSet("reasoning.effort", *opts.ReasoningEffort))
 		}
 	}
-	if g := req.Generation; g != nil && g.ThinkBudget != nil {
-		sdkOpts = append(sdkOpts, option.WithJSONSet("thinking_budget_tokens", *g.ThinkBudget))
+	if g := req.Generation; g != nil {
+		if g.ThinkBudget != nil {
+			sdkOpts = append(sdkOpts, option.WithJSONSet("thinking_budget_tokens", *g.ThinkBudget))
+		}
+		// Fantasy omits these Chat Completions settings, including the
+		// top_k extension supported by local inference servers.
+		if !responses {
+			if g.TopK != nil {
+				sdkOpts = append(sdkOpts, option.WithJSONSet("top_k", *g.TopK))
+			}
+			if g.Seed != nil {
+				sdkOpts = append(sdkOpts, option.WithJSONSet("seed", *g.Seed))
+			}
+			if len(g.Stop) > 0 {
+				sdkOpts = append(sdkOpts, option.WithJSONSet("stop", g.Stop))
+			}
+		}
 	}
 	if len(sdkOpts) > 0 {
 		opts := append(slices.Clone(c.FantasyOptions), fantasyopenai.WithSDKOptions(sdkOpts...))

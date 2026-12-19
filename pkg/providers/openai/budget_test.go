@@ -50,6 +50,14 @@ func TestThinkingBudgetWire(t *testing.T) {
 						t.Errorf("budget = %s, want %d", raw, *expected)
 					}
 				}
+				for key, want := range map[string]string{"top_k": "64", "seed": "0", "stop": "[\"end\"]"} {
+					if tc.path == "/v1/responses" || expected == nil {
+						want = ""
+					}
+					if got := string(body[key]); got != want {
+						t.Errorf("%s = %q, want %q", key, got, want)
+					}
+				}
 				outputCap := false
 				for _, key := range []string{"max_tokens", "max_completion_tokens", "max_output_tokens"} {
 					if raw, ok := body[key]; ok && string(raw) == "8192" {
@@ -69,10 +77,14 @@ func TestThinkingBudgetWire(t *testing.T) {
 			client := New(server.URL+"/v1", "test-key", time.Second, map[string]string{"X-Test-Header": "configured"}, tc.api)
 			for _, budget := range []*int{new(2048), nil, new(0), new(4096), nil} {
 				expected = budget
+				gen := &generation.Generation{ThinkBudget: budget, MaxOutputTokens: new(8192)}
+				if budget != nil {
+					gen.TopK, gen.Seed, gen.Stop = new(64), new(0), []string{"end"}
+				}
 				_, _, err := client.Chat(t.Context(), request.Request{
 					Model:      model.Model{Name: tc.name},
 					Messages:   message.Messages{{Role: roles.User, Content: "Reply OK."}},
-					Generation: &generation.Generation{ThinkBudget: budget, MaxOutputTokens: new(8192)},
+					Generation: gen,
 				}, nil)
 				if err == nil {
 					t.Fatal("expected the probe server's rejection")
