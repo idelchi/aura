@@ -2,6 +2,7 @@
 package call
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -24,6 +25,18 @@ const (
 	MaxResultLen = 400
 )
 
+// Arguments holds the JSON object supplied to a tool.
+type Arguments map[string]any
+
+// MarshalJSON keeps no-argument calls valid on replay, even when the saved call omitted the field.
+func (a Arguments) MarshalJSON() ([]byte, error) {
+	if a == nil {
+		return []byte("{}"), nil
+	}
+
+	return json.Marshal(map[string]any(a))
+}
+
 // Call represents a tool invocation request from the LLM and its result.
 type Call struct {
 	// ID uniquely identifies this tool call (from LLM response).
@@ -31,7 +44,7 @@ type Call struct {
 	// Name is the tool function name.
 	Name string `json:"name"`
 	// Arguments contains the tool parameters (raw data for API calls).
-	Arguments map[string]any `json:"arguments,omitempty"`
+	Arguments Arguments `json:"arguments"`
 	// ArgumentsDisplay is the pre-formatted argument string for UI display.
 	ArgumentsDisplay string `json:"-"`
 	// Preview is the truncated tool result for UI display (not the full output).

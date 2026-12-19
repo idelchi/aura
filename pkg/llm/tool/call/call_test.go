@@ -1,12 +1,39 @@
 package call_test
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 
 	"github.com/idelchi/aura/pkg/llm/tool/call"
 )
+
+func TestArgumentsSurviveReplay(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ saved, want string }{
+		{`{"name":"TodoList"}`, "{}"},
+		{`{"name":"TodoList","arguments":null}`, "{}"},
+		{`{"name":"TodoList","arguments":{}}`, "{}"},
+		{`{"name":"Read","arguments":{"path":"main.go"}}`, `{"path":"main.go"}`},
+	} {
+		var c call.Call
+		if err := json.Unmarshal([]byte(tc.saved), &c); err != nil {
+			t.Fatal(err)
+		}
+
+		// Providers serialize the arguments alone. Session storage serializes the whole call.
+		args, err := json.Marshal(c.Arguments)
+		if err != nil || string(args) != tc.want {
+			t.Errorf("replaying %s: arguments = %s, err = %v", tc.saved, args, err)
+		}
+		saved, err := json.Marshal(c)
+		if err != nil || !strings.Contains(string(saved), `"arguments":`+tc.want) {
+			t.Errorf("saving %s: call = %s, err = %v", tc.saved, saved, err)
+		}
+	}
+}
 
 func TestSetArgs(t *testing.T) {
 	t.Parallel()
