@@ -1,3 +1,4 @@
 description: "Reminds the LLM about pending tasks every N iterations"
 config:
   interval: 20
+  role: assistant

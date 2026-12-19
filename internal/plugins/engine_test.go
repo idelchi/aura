@@ -246,3 +246,34 @@ func Schema()sdk.ToolSchema{return sdk.ToolSchema{Name:"Probe"}}
 		t.Fatalf("incompatible SDK accepted: %v", err)
 	}
 }
+
+func TestTodoReminderRole(t *testing.T) {
+	dir := bundledPlugin(t, "../../plugins/injectors/todo-reminder")
+	p, err := Load("todo-reminder", config.Plugin{Source: filepath.Join(dir, "plugin.yaml")}, false, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+
+	before, err := bind[func(context.Context, sdk.BeforeChatContext) (sdk.Result, error)](p, "BeforeChat")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := sdk.BeforeChatContext{Context: sdk.Context{Auto: true, Iteration: 20}}
+	ctx.Todo.Pending = 1
+	result, err := before(t.Context(), ctx)
+	if err != nil || result.Message == "" || result.Role == sdk.RoleUser {
+		t.Fatalf("default self-reminder: %+v %v", result, err)
+	}
+	ctx.PluginConfig = map[string]any{"role": "user"}
+	result, err = before(t.Context(), ctx)
+	if err != nil || !strings.Contains(result.Message, "TodoList") || result.Role != sdk.RoleUser {
+		t.Fatalf("user reminder: %+v %v", result, err)
+	}
+	ctx.Todo.Pending = 0
+	result, err = before(t.Context(), ctx)
+	if err != nil || result.Message != "" {
+		t.Fatalf("reminder without open tasks: %+v %v", result, err)
+	}
+}

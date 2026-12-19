@@ -26,6 +26,14 @@ func BeforeChat(_ context.Context, ctx sdk.BeforeChatContext) (sdk.Result, error
 		return sdk.Result{}, nil
 	}
 
+	if ctx.PluginConfig["role"] == "user" {
+		return sdk.Result{
+			Role:    sdk.RoleUser,
+			Prefix:  "[SYSTEM FEEDBACK]: ",
+			Message: "Review TodoList if needed, mark completed tasks and continue the current task.",
+		}, nil
+	}
+
 	return sdk.Result{
 		Message: heredoc.Doc(`
 			I will consider the current todos and focus on completing the in_progress one.
