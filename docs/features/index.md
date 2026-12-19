@@ -16,7 +16,7 @@ has_children: true
 | [Automation]({{ site.baseurl }}/features/automation)                             | `aura serve` /v1 API, durable event journal and offline session store commands  |
 | [Git Snapshots]({{ site.baseurl }}/features/sessions#git-snapshots-and-rewind)    | Optional working-tree snapshots for code and message rewind                     |
 | [Embeddings]({{ site.baseurl }}/features/embeddings)                             | Embedding-based codebase search with AST-aware chunking                         |
-| [Compaction]({{ site.baseurl }}/features/compaction)                             | Automatic context compression via dedicated agent                               |
+| [Compaction]({{ site.baseurl }}/features/compaction)                             | Summarize with the current model or a dedicated agent, or prune tool results     |
 | [Thinking]({{ site.baseurl }}/features/thinking)                                 | Extended reasoning with configurable levels                                     |
 | [Sandboxing]({{ site.baseurl }}/features/sandboxing)                             | Landlock filesystem, signal and socket controls                                 |
 | [MCP]({{ site.baseurl }}/features/mcp)                                           | Model Context Protocol support                                                  |

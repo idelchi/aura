@@ -5,8 +5,6 @@ parent: Configuration
 nav_order: 4
 ---
 
-{% raw %}
-
 # Feature Configuration
 
 Features are configurable capabilities with their own YAML config files in `.aura/config/features/`. Features that need LLM calls use a dedicated hidden agent defined in `.aura/config/agents/features/`.
@@ -175,6 +173,7 @@ title:
 
 **File:** `features/tools.yaml` — See [Tools]({{ site.baseurl }}/features/tools)
 
+{% raw %}
 ```yaml
 tools:
   mode: percentage # "tokens" or "percentage" guard mode
@@ -213,6 +212,7 @@ tools:
   opt_in: [] # tools hidden unless explicitly named
   deferred: [] # tools excluded from request, loaded on demand via LoadTools
 ```
+{% endraw %}
 
 ## Sandbox
 
@@ -363,5 +363,3 @@ Each level merges non-zero values on top of the previous:
 6. **`--override` / `-O`** — dot-notation overrides (highest priority, see [Runtime Overrides]({{ site.baseurl }}/configuration#runtime-overrides))
 
 Omitting a field preserves the value from the previous level.
-
-{% endraw %}

@@ -81,18 +81,19 @@ Everything is file-based YAML and Markdown. Agents, modes, prompts, hooks, and t
 | Feature         | Description                                                |
 | --------------- | ---------------------------------------------------------- |
 | Agents          | Per-agent model, provider, system prompt, and tool filters |
+| Subagents       | Delegate to a specialist using its own model or the caller’s model |
 | Tools           | Built-in tools + custom tools via Go plugins               |
 | Modes           | Tool availability and bash command restrictions            |
 | Guardrails      | Secondary LLM validation of tool calls and user messages   |
 | Slash Commands  | Built-in + user-defined as Markdown files                  |
 | Skills          | Model- and user-invocable capabilities with progressive disclosure |
-| Compaction      | Automatic context compression via dedicated agent          |
+| Compaction      | Summarize with the current model or a dedicated agent, or prune tool results |
 | Embeddings      | Embedding-based codebase search with AST-aware chunking    |
 | Sessions        | Save, resume, and fork conversations                       |
-| Sandboxing      | Landlock LSM filesystem restrictions                       |
+| Sandboxing      | Landlock filesystem, signal and socket restrictions        |
 | MCP             | HTTP and STDIO transports                                  |
 | Thinking        | Extended reasoning with configurable levels                |
-| Vision          | Image/PDF analysis via vision-capable model delegation     |
+| Vision          | Inspect images and PDFs directly or ask a separate reviewer |
 | Audio           | Speech-to-text transcription and text-to-speech synthesis  |
 | Hooks           | Shell commands before/after tool execution                 |
 | LSP             | Language server diagnostics appended to tool results       |

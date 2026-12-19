@@ -5,8 +5,6 @@ parent: Features
 nav_order: 1
 ---
 
-{% raw %}
-
 # Tools
 
 Aura includes built-in tools that the LLM can invoke during conversations. Most are always present; `Skill` is registered only when skills are configured; `Done` and `Ask` are added dynamically per session.
@@ -174,6 +172,7 @@ Only skill names and one-line descriptions are visible in the tool schema. The f
     └── verify.sh
 ```
 
+{% raw %}
 ```markdown
 ---
 name: commit
@@ -187,6 +186,7 @@ Create the commit.
 ```
 
 `SKILL.md` defines the package root. Other Markdown beneath that root is bundled material rather than another skill; a nested `SKILL.md` defines another package. `{{ .Skill.Dir }}` resolves to the absolute package directory when the skill is invoked. No other template expressions in the body are expanded.
+{% endraw %}
 
 Loose Markdown files directly or recursively beneath `.aura/skills/` remain supported as standalone skills when they are not inside a `SKILL.md` package. The `Skill` tool registers when at least one skill exists and deregisters on `/reload` if all are removed.
 
@@ -459,9 +459,20 @@ YAML overrides in `.aura/config/tools/**/*.yaml` tune LLM prompts without recomp
 
 ## Execution Pipeline
 
-1. **Pre-flight** — policy checks, guardrail validation, plugin hooks (can modify args or block execution)
-2. **Execution** — parallel by default; Bash output streams to the UI at 200ms intervals
-3. **Post-processing** — result size guards, hook file detection, diagnostics, plugin hooks
+For each tool call in the main conversation, Aura follows these steps.
+
+1. **Prepare arguments.** Apply fixed bindings, normalize arguments and validate them against the tool schema.
+   Invalid calls return a correction to the model before any hooks run. Aura includes the first example if it is valid
+   JSON and the tool has no fixed bindings.
+2. **Run plugins.** A `BeforeToolExecution` plugin can block the call or change arguments. Aura reapplies bindings and
+   validates the arguments again before proceeding.
+3. **Check permissions.** Run the tool's own pre-check, evaluate tool policy and guardrails, check declared sandbox
+   paths and run matching pre-execution hooks. A blocked call never reaches execution.
+4. **Execute.** With parallel execution enabled, Aura runs parallel-safe calls together, then the remaining calls
+   sequentially.
+5. **Process results.** Aura processes results in request order, runs post-execution hooks, gathers diagnostics,
+   checks output size and runs `AfterToolExecution` plugins. A size rejection after a successful call preserves an
+   acknowledgement so the model knows the operation succeeded.
 
 ## Output Truncation
 
@@ -481,6 +492,7 @@ bash:
 
 ## Command Rewrite
 
+{% raw %}
 `bash.rewrite` rewrites every Bash command before execution. The template receives `{{ .Command }}` and [sprig](https://masterminds.github.io/sprig/) functions.
 
 ```yaml
@@ -494,6 +506,7 @@ Common uses:
 - Environment setup: `source .venv/bin/activate && {{ .Command }}`
 - Containerized execution: `docker exec -i mycontainer sh -c '{{ .Command }}'`
 - Logging: `{{ .Command }} | tee /tmp/aura-bash.log`
+{% endraw %}
 
 ## Failed Tool Call Pruning
 
@@ -553,5 +566,3 @@ After `max_steps` normal LLM iterations (default: 50), one final text-only wrap-
 ## Token Budget
 
 `token_budget` sets a cumulative token limit (input + output). Once reached, the assistant stops immediately. Default: `0` (disabled). Override with `--token-budget` (env: `AURA_TOKEN_BUDGET`) or per-task in task definitions.
-
-{% endraw %}

@@ -5,8 +5,6 @@ parent: Configuration
 nav_order: 1
 ---
 
-{% raw %}
-
 # Agents
 
 An agent is a named configuration that binds a model, provider, system prompt, default mode, and tool access together. Each agent is a Markdown file with YAML frontmatter in `.aura/config/agents/`.
@@ -117,6 +115,7 @@ The prompt body also inherits — last non-empty body in the chain wins. Cycles 
 
 The `files:` field lists paths to inject into the system prompt. Paths and file contents are both rendered as Go templates before loading.
 
+{% raw %}
 ```yaml
 files:
   - docs/style-guide.md
@@ -126,7 +125,12 @@ files:
 
 Paths resolve relative to `.aura/`. Conditional paths evaluating to empty are silently skipped. Missing files cause an error.
 
-Template variables available in paths and prompt bodies: `.Config.Global`, `.Config.Project`, `.Config.Source`, `.LaunchDir`, `.WorkDir`, `.Model.Name`, `.Provider.Name`, `.Provider.URL`, `.Agent`, `.Mode.Name`, `.Tools.Eager`, `.Memories.Local`, `.Memories.Global`, `{{ env "VAR" }}`, `{{ index .Vars "key" }}`. See [Prompts]({{ site.baseurl }}/configuration/prompts) for the full set.
+Paths and prompt bodies can use `.Config.Global`, `.Config.Project`, `.Config.Source`, `.LaunchDir`, `.WorkDir`,
+`.Model.Name`, `.Provider.Name`, `.Provider.URL`, `.Agent`, `.Mode.Name`, `.Tools.Eager`, `.Memories.Local`,
+`.Memories.Global`, `{{ env "VAR" }}` and `{{ index .Vars "key" }}`.
+{% endraw %}
+
+See [Prompts]({{ site.baseurl }}/configuration/prompts) for the full set.
 
 ## AGENTS.md Injection
 
@@ -182,5 +186,3 @@ system: Agentic
 mode: Edit
 ---
 ```
-
-{% endraw %}
