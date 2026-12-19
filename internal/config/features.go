@@ -113,6 +113,9 @@ func (f Features) ValidateResolved() error {
 	if err := f.Compaction.ValidateResolved(); err != nil {
 		return err
 	}
+	if err := f.Sandbox.ValidateResolved(); err != nil {
+		return err
+	}
 	return f.ToolExecution.ValidateResolved()
 }
 

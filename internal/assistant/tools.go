@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,6 +29,7 @@ import (
 	"github.com/idelchi/aura/pkg/llm/message"
 	"github.com/idelchi/aura/pkg/llm/tool"
 	"github.com/idelchi/aura/pkg/llm/tool/call"
+	"github.com/idelchi/aura/pkg/sandbox"
 	"github.com/idelchi/godyl/pkg/env"
 )
 
@@ -614,13 +616,17 @@ func (a *Assistant) executeSandboxed(ctx context.Context, toolName string, args 
 	// Subcommand + subcommand-specific flags.
 	cmdArgs = append(cmdArgs, "tools", "--json", "--raw", "-H")
 
-	for _, p := range restrictions.ReadOnly {
-		cmdArgs = append(cmdArgs, "--ro-paths", p)
+	// The session launcher applies the signal scope once. Reapplying it in
+	// each child would prevent later Bash calls from signaling earlier ones.
+	shared := restrictions.Signals != nil && *restrictions.Signals && sandbox.ABI() >= 6
+	if shared {
+		restrictions.Signals = nil
 	}
-
-	for _, p := range restrictions.ReadWrite {
-		cmdArgs = append(cmdArgs, "--rw-paths", p)
+	spec, err := json.Marshal(restrictions)
+	if err != nil {
+		return "", fmt.Errorf("encoding sandbox policy: %w", err)
 	}
+	cmdArgs = append(cmdArgs, "--sandbox-spec", string(spec))
 
 	cmdArgs = append(cmdArgs, toolName, string(argsJSON))
 
@@ -657,14 +663,8 @@ func (a *Assistant) executeSandboxed(ctx context.Context, toolName string, args 
 
 	cmd.Stdout = &stdoutBuf
 
-	stderrPipe, err := cmd.StderrPipe()
-	if err != nil {
-		return "", fmt.Errorf("creating stderr pipe: %w", err)
-	}
-
-	if err := cmd.Start(); err != nil {
-		return "", fmt.Errorf("starting sandboxed tool: %w", err)
-	}
+	stderrPipe, stderrWriter := io.Pipe()
+	cmd.Stderr = stderrWriter
 
 	// Read stderr in a goroutine: lines with \x00STREAM: prefix are streaming
 	// output; everything else is collected for error reporting.
@@ -681,7 +681,9 @@ func (a *Assistant) executeSandboxed(ctx context.Context, toolName string, args 
 			}
 		}()
 
+		defer stderrPipe.Close()
 		scanner := bufio.NewScanner(stderrPipe)
+		scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 		for scanner.Scan() {
 			line := scanner.Text()
 			if after, ok := strings.CutPrefix(line, "\x00STREAM:"); ok {
@@ -695,29 +697,20 @@ func (a *Assistant) executeSandboxed(ctx context.Context, toolName string, args 
 		}
 	})
 
-	// Drain pipe fully before Wait() — otherwise Wait() may close the pipe
-	// while the goroutine is still reading.
+	if shared {
+		err = a.session.signals.Run(ctx, cmd)
+	} else {
+		err = cmd.Run()
+	}
+	stderrWriter.Close()
 	wg.Wait()
-
-	err = cmd.Wait()
-
 	output := stdoutBuf.Bytes()
-
 	if err != nil {
-		if _, ok := errors.AsType[*exec.ExitError](err); ok {
-			// Safety net: try parsing stdout before falling back to stderr.
-			// After the child fix, setup errors exit 0, so ExitError should
-			// only happen for truly unexpected crashes.
-			var tr tools.ToolResult
-
-			if jsonErr := json.Unmarshal(output, &tr); jsonErr == nil && tr.Setup {
-				return "", &tools.SetupError{Err: errors.New(tr.Error)}
-			}
-
-			return "", fmt.Errorf("%w\nStderr: %s", err, stderrBuf.String())
+		var tr tools.ToolResult
+		if jsonErr := json.Unmarshal(output, &tr); jsonErr == nil && tr.Setup {
+			return "", &tools.SetupError{Err: errors.New(tr.Error)}
 		}
-
-		return "", err
+		return "", fmt.Errorf("%w\nStderr: %s", err, stderrBuf.String())
 	}
 
 	var tr tools.ToolResult

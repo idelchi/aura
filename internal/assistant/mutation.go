@@ -11,6 +11,7 @@ import (
 	"github.com/idelchi/aura/internal/config"
 	"github.com/idelchi/aura/internal/hooks"
 	"github.com/idelchi/aura/internal/injector"
+	"github.com/idelchi/aura/internal/mcp"
 	"github.com/idelchi/aura/internal/providers"
 	"github.com/idelchi/aura/internal/tools/ask"
 	"github.com/idelchi/aura/internal/tools/done"
@@ -200,9 +201,7 @@ func (a *Assistant) TemplateData() config.TemplateData {
 	sandboxDisplay := ""
 
 	if a.toggles.sandboxRequested {
-		sb := &sandbox.Sandbox{WorkDir: a.effectiveWorkDir()}
-		sb.AddReadOnly(restrictions.ReadOnly...)
-		sb.AddReadWrite(restrictions.ReadWrite...)
+		sb := restrictions.Resolve(a.effectiveWorkDir())
 
 		sandboxDisplay = sb.String(true)
 	}
@@ -298,6 +297,14 @@ func (a *Assistant) effectiveFeatures(cfg config.Config, global config.Features)
 		effective = scratch.Features
 	}
 
+	if a.toggles.sandboxOverride != nil {
+		effective.Sandbox.Enabled = a.toggles.sandboxOverride
+	}
+	if effective.Sandbox.IsEnabled() {
+		if err := effective.Sandbox.EffectiveRestrictions().Check(sandbox.ABI()); err != nil {
+			return config.Features{}, err
+		}
+	}
 	if err := effective.ValidateResolved(); err != nil {
 		return config.Features{}, fmt.Errorf("validating features: %w", err)
 	}
@@ -322,9 +329,11 @@ func (a *Assistant) rebuildState() error {
 		}
 	}
 
-	// Runtime toggles (/sandbox, /readbefore) are written to cfg.Features
-	// AFTER this and still win over CLI flags.
-
+	next := a.cfg
+	next.Features = effective
+	if err := a.refreshConfinement(next); err != nil {
+		return err
+	}
 	a.cfg.Features = effective
 	if changed {
 		if err := a.rebuildTools(a.cfg); err != nil {
@@ -343,8 +352,17 @@ func (a *Assistant) rebuildState() error {
 		}
 	}
 
-	// sandboxEnabled is authoritative — not stored in any overlay.
-	a.cfg.Features.Sandbox.Enabled = new(a.toggles.sandbox)
+	a.toggles.sandboxRequested = effective.Sandbox.IsEnabled()
+	abi := sandbox.ABI()
+	a.toggles.sandbox = a.toggles.sandboxRequested && abi > 0
+	var warning string
+	if a.toggles.sandboxRequested || slices.ContainsFunc(a.tools.mcp, func(s *mcp.Session) bool { return s.Sandboxed }) {
+		warning = a.cfg.EffectiveRestrictions().Unavailable(abi)
+	}
+	if warning != "" && warning != a.toggles.sandboxWarning {
+		a.send(ui.CommandResult{Message: "Sandbox restrictions unavailable: " + warning, Level: ui.LevelWarn})
+	}
+	a.toggles.sandboxWarning = warning
 	// Read-before runtime override is authoritative — tracker holds the runtime value.
 	if override := a.tracker.RuntimeOverride(); override != nil {
 		a.cfg.Features.ToolExecution.ReadBefore.Write = new(override.Write)
@@ -665,37 +683,31 @@ func (a *Assistant) FilterTools(filter tool.Filter) error {
 
 // ToggleSandbox toggles sandbox enforcement for tool execution.
 func (a *Assistant) ToggleSandbox() error {
-	if a.toggles.sandboxRequested {
-		a.toggles.sandboxRequested = false
-		a.toggles.sandbox = false
-	} else {
-		a.toggles.sandboxRequested = true
-		a.toggles.sandbox = sandbox.IsAvailable()
-	}
-
-	return a.rebuildState()
+	return a.SetSandbox(!a.toggles.sandboxRequested)
 }
 
 // MergeFeatures applies feature overrides on top of the current effective features.
 // Non-zero overlay fields win; zero/nil falls through.
 // Routes through rebuildState so prompt, sandbox, hooks, and toolPolicy are rebuilt.
 func (a *Assistant) MergeFeatures(overlay config.Features) error {
+	previous := a.tools.extraFeatures
 	a.tools.extraFeatures = &overlay
-
-	return a.rebuildState()
+	if err := a.rebuildState(); err != nil {
+		a.tools.extraFeatures = previous
+		return err
+	}
+	return nil
 }
 
 // SetSandbox sets the sandbox state explicitly.
 func (a *Assistant) SetSandbox(enabled bool) error {
-	a.toggles.sandboxRequested = enabled
-
-	if enabled {
-		a.toggles.sandbox = sandbox.IsAvailable()
-	} else {
-		a.toggles.sandbox = false
+	prev := a.toggles.sandboxOverride
+	a.toggles.sandboxOverride = &enabled
+	if err := a.rebuildState(); err != nil {
+		a.toggles.sandboxOverride = prev
+		return err
 	}
-
-	return a.rebuildState()
+	return nil
 }
 
 // SandboxDisplay returns a human-readable summary of sandbox state and restrictions.
@@ -704,24 +716,10 @@ func (a *Assistant) SandboxDisplay() string {
 		return "Sandbox: disabled"
 	}
 
-	restrictions := a.cfg.EffectiveRestrictions()
-
-	sb := &sandbox.Sandbox{WorkDir: a.effectiveWorkDir()}
-	sb.AddReadOnly(restrictions.ReadOnly...)
-	sb.AddReadWrite(restrictions.ReadWrite...)
-
-	if !sb.HasRules() {
-		if a.toggles.sandbox {
-			return "Sandbox: enabled (no restrictions configured)"
-		}
-
-		return "Sandbox: advisory (Landlock not available, no restrictions configured)"
-	}
-
+	sb := a.cfg.EffectiveRestrictions().Resolve(a.effectiveWorkDir())
 	if !a.toggles.sandbox {
-		return "Sandbox: advisory (Landlock not available)\n\n" + sb.String()
+		return "Sandbox: advisory\n\n" + sb.String()
 	}
-
 	return "Sandbox: enabled\n\n" + sb.String()
 }
 

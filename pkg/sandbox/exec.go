@@ -14,8 +14,9 @@ const ExecArg = "__aura-sandbox-exec"
 // ExecSpec is the confinement a launcher applies before executing its command.
 // Relative paths resolve against the launcher's working directory, as for sandboxed tools.
 type ExecSpec struct {
-	ReadOnly  []string `json:"ro"`
-	ReadWrite []string `json:"rw"`
+	Restrictions
+	Strict          bool `json:"strict"`
+	LogSubprocesses bool `json:"log_subprocesses"`
 }
 
 // Command builds the command that runs name with args under spec via the launcher
@@ -62,9 +63,7 @@ func ExecMain(args []string) {
 		launchFailure("resolving working directory: %v", err)
 	}
 
-	sb := &Sandbox{WorkDir: workDir}
-	sb.AddReadOnly(spec.ReadOnly...)
-	sb.AddReadWrite(spec.ReadWrite...)
+	sb := spec.Resolve(workDir)
 
 	if err := sb.Apply(); err != nil {
 		launchFailure("%v", err)

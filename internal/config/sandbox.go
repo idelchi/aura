@@ -1,20 +1,26 @@
 package config
 
 import (
+	"fmt"
 	"slices"
+	"strings"
+
+	"github.com/idelchi/aura/pkg/sandbox"
 )
 
-// Restrictions defines filesystem access restrictions for sandboxed execution.
-type Restrictions struct {
+// ExtraPaths extends the filesystem allowlists without replacing them.
+type ExtraPaths struct {
 	ReadOnly  []string `yaml:"ro"`
 	ReadWrite []string `yaml:"rw"`
 }
 
-// SandboxFeature holds sandbox configuration, loaded as part of Features.
+// SandboxFeature holds the policy for sandboxable tools and confined stdio servers.
 type SandboxFeature struct {
-	Enabled      *bool        `yaml:"enabled"`      // nil = inherit, &true = enable, &false = disable
-	Restrictions Restrictions `yaml:"restrictions"` // base paths (override semantics via mergo)
-	Extra        Restrictions `yaml:"extra"`        // additional paths (override semantics, concatenated at read time)
+	Enabled         *bool                `yaml:"enabled"`
+	Strict          *bool                `yaml:"strict"`
+	LogSubprocesses *bool                `yaml:"log_subprocesses"`
+	Restrictions    sandbox.Restrictions `yaml:"restrictions"`
+	Extra           ExtraPaths           `yaml:"extra"`
 }
 
 // IsEnabled returns true if the sandbox is explicitly enabled.
@@ -22,15 +28,27 @@ func (s SandboxFeature) IsEnabled() bool {
 	return s.Enabled != nil && *s.Enabled
 }
 
-// ApplyDefaults is a no-op — SandboxFeature has no default values.
-func (s *SandboxFeature) ApplyDefaults() error { return nil }
+// ValidateResolved checks values after merging overlays and overrides.
+func (s SandboxFeature) ValidateResolved() error {
+	for _, path := range s.Restrictions.Unix {
+		if strings.TrimSpace(path) == "" {
+			return fmt.Errorf("sandbox.restrictions.unix: empty socket path")
+		}
+	}
+	return nil
+}
 
-// EffectiveRestrictions returns the merged restrictions by concatenating base Restrictions
-// with Extra. Both fields individually follow override semantics via mergo; the
-// concatenation happens here at resolution time.
-func (s SandboxFeature) EffectiveRestrictions() Restrictions {
-	return Restrictions{
-		ReadOnly:  append(slices.Clone(s.Restrictions.ReadOnly), s.Extra.ReadOnly...),
-		ReadWrite: append(slices.Clone(s.Restrictions.ReadWrite), s.Extra.ReadWrite...),
+// ApplyDefaults validates the feature. Omitted lists must stay nil.
+func (s *SandboxFeature) ApplyDefaults() error { return s.ValidateResolved() }
+
+// EffectiveRestrictions produces a single policy for re-exec, MCP and display.
+func (s SandboxFeature) EffectiveRestrictions() sandbox.ExecSpec {
+	r := s.Restrictions
+	r.ReadOnly = append(slices.Clone(r.ReadOnly), s.Extra.ReadOnly...)
+	r.ReadWrite = append(slices.Clone(r.ReadWrite), s.Extra.ReadWrite...)
+	return sandbox.ExecSpec{
+		Restrictions:    r,
+		Strict:          s.Strict != nil && *s.Strict,
+		LogSubprocesses: s.LogSubprocesses != nil && *s.LogSubprocesses,
 	}
 }

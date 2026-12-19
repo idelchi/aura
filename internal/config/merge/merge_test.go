@@ -247,3 +247,14 @@ func TestMergeStructPointer(t *testing.T) {
 		})
 	}
 }
+
+func TestMergeEmptySliceIntoNil(t *testing.T) {
+	t.Parallel()
+	var dst stringSliceStruct
+	if err := merge.Merge(&dst, stringSliceStruct{Tags: []string{}}); err != nil {
+		t.Fatal(err)
+	}
+	if dst.Tags == nil {
+		t.Fatal("explicit empty slice became an inherited field")
+	}
+}

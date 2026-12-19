@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/idelchi/aura/internal/config"
+	"github.com/idelchi/aura/pkg/sandbox"
 )
 
 func TestFeaturesMergeFromOverride(t *testing.T) {
@@ -234,36 +235,36 @@ func TestSandboxEffectiveRestrictions(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		base   config.Restrictions
-		extra  config.Restrictions
+		base   sandbox.Restrictions
+		extra  config.ExtraPaths
 		wantRO []string
 		wantRW []string
 	}{
 		{
 			name:   "concatenates disjoint sets",
-			base:   config.Restrictions{ReadOnly: []string{"/a"}, ReadWrite: []string{"/b"}},
-			extra:  config.Restrictions{ReadOnly: []string{"/c"}, ReadWrite: []string{"/d"}},
+			base:   sandbox.Restrictions{ReadOnly: []string{"/a"}, ReadWrite: []string{"/b"}},
+			extra:  config.ExtraPaths{ReadOnly: []string{"/c"}, ReadWrite: []string{"/d"}},
 			wantRO: []string{"/a", "/c"},
 			wantRW: []string{"/b", "/d"},
 		},
 		{
 			name:   "empty extra preserves base",
-			base:   config.Restrictions{ReadOnly: []string{"/a"}, ReadWrite: []string{"/b"}},
-			extra:  config.Restrictions{},
+			base:   sandbox.Restrictions{ReadOnly: []string{"/a"}, ReadWrite: []string{"/b"}},
+			extra:  config.ExtraPaths{},
 			wantRO: []string{"/a"},
 			wantRW: []string{"/b"},
 		},
 		{
 			name:   "empty base with extra returns extra",
-			base:   config.Restrictions{},
-			extra:  config.Restrictions{ReadOnly: []string{"/c"}, ReadWrite: []string{"/d"}},
+			base:   sandbox.Restrictions{},
+			extra:  config.ExtraPaths{ReadOnly: []string{"/c"}, ReadWrite: []string{"/d"}},
 			wantRO: []string{"/c"},
 			wantRW: []string{"/d"},
 		},
 		{
 			name:   "both empty produces nil",
-			base:   config.Restrictions{},
-			extra:  config.Restrictions{},
+			base:   sandbox.Restrictions{},
+			extra:  config.ExtraPaths{},
 			wantRO: nil,
 			wantRW: nil,
 		},

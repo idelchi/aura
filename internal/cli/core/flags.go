@@ -97,14 +97,16 @@ type ModelsFlags struct {
 }
 
 type ToolsFlags struct {
-	JSON       bool
-	Raw        bool
-	RO         bool
-	ROPaths    []string
-	RWPaths    []string
-	Headless   bool
-	WithMCP    bool
-	MCPServers []string
+	Sandbox     bool
+	SandboxSpec string
+	JSON        bool
+	Raw         bool
+	RO          bool
+	ROPaths     []string
+	RWPaths     []string
+	Headless    bool
+	WithMCP     bool
+	MCPServers  []string
 }
 
 type QueryFlags struct {

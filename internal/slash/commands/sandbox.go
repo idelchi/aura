@@ -19,10 +19,6 @@ func Sandbox() slash.Command {
 		Category:    "tools",
 		Execute: func(_ context.Context, c slash.Context, args ...string) (string, error) {
 			if len(args) == 0 {
-				if !sandbox.IsAvailable() {
-					return "Landlock not available on this kernel", nil
-				}
-
 				return c.SandboxDisplay(), nil
 			}
 

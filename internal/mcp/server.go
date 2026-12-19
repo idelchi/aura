@@ -114,6 +114,10 @@ func (s Server) stdioClient(confinement Confinement) (*client.Client, *exec.Cmd,
 		return c, nil, err
 	}
 
+	if err := confinement.Spec.Check(sandbox.ABI()); err != nil {
+		return nil, nil, err
+	}
+
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, nil, fmt.Errorf("locating the aura executable for sandboxing: %w", err)
@@ -122,7 +126,7 @@ func (s Server) stdioClient(confinement Confinement) (*client.Client, *exec.Cmd,
 	var process *exec.Cmd
 
 	launch := func(_ context.Context, command string, env []string, args []string) (*exec.Cmd, error) {
-		cmd, err := sandbox.Command(executable, confinement.WorkDir, confinement.Spec(), command, args...)
+		cmd, err := sandbox.Command(executable, confinement.WorkDir, confinement.Spec, command, args...)
 		if err != nil {
 			return nil, err
 		}

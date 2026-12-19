@@ -17,7 +17,7 @@ import (
 
 // reloadConfig re-reads all config from disk and rebuilds derived state
 // (tools, injectors, slash registry, prompt, sandbox).
-// Preserves MCP tools from existing sessions without reconnecting.
+// Per-turn refresh preserves sessions with unchanged confinement.
 // Called per-turn from processInputs() and as the first phase of Reload().
 func (a *Assistant) reloadConfig(existing *config.Config) error {
 	var (
@@ -55,6 +55,10 @@ func (a *Assistant) reloadConfig(existing *config.Config) error {
 
 	a.rt.Estimator = newEstimator
 	a.estimator = newEstimator
+	if existing != nil {
+		// Explicit /reload reconnects all servers once after the rebuild.
+		a.closeMCPSessions()
+	}
 	if err := a.rebuildTools(newCfg); err != nil {
 		return err
 	}
@@ -196,9 +200,6 @@ func (a *Assistant) Reload(ctx context.Context) error {
 	a.modelListCache = nil
 
 	a.rebuildInjectors()
-
-	// Close old MCP sessions and reconnect from new config.
-	a.closeMCPSessions()
 
 	return a.reconnectMCP(ctx)
 }

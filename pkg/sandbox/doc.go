@@ -1,2 +1,2 @@
-// Package sandbox provides Landlock LSM filesystem sandboxing for process isolation.
+// Package sandbox provides Linux Landlock policies for tools and subprocesses.
 package sandbox

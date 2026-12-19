@@ -39,6 +39,7 @@ func (overrideTransformer) Transformer(typ reflect.Type) func(dst, src reflect.V
 func Merge(dst, src any) error {
 	return mergo.Merge(dst, src,
 		mergo.WithOverride,
+		mergo.WithOverrideEmptySlice, // mergo skips transformers when the destination is nil
 		mergo.WithoutDereference,
 		mergo.WithTransformers(overrideTransformer{}),
 	)

@@ -18,7 +18,7 @@ has_children: true
 | [Embeddings]({{ site.baseurl }}/features/embeddings)                             | Embedding-based codebase search with AST-aware chunking                         |
 | [Compaction]({{ site.baseurl }}/features/compaction)                             | Automatic context compression via dedicated agent                               |
 | [Thinking]({{ site.baseurl }}/features/thinking)                                 | Extended reasoning with configurable levels                                     |
-| [Sandboxing]({{ site.baseurl }}/features/sandboxing)                             | Landlock LSM filesystem restrictions with per-tool path declarations            |
+| [Sandboxing]({{ site.baseurl }}/features/sandboxing)                             | Landlock filesystem, signal and socket controls                                 |
 | [MCP]({{ site.baseurl }}/features/mcp)                                           | Model Context Protocol support                                                  |
 | [Directives]({{ site.baseurl }}/features/directives)                             | Input preprocessing directives: @Image, @Bash, @File, @Path                     |
 | [Hooks]({{ site.baseurl }}/features/hooks)                                       | Shell hooks before/after tool execution, plus condition-based message injectors |

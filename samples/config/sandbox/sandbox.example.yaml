@@ -3,15 +3,26 @@
 # Sandbox files are loaded into the features pipeline under the "sandbox" key.
 
 sandbox:
-  # Enable or disable sandbox enforcement globally.
-  # When false, all filesystem restrictions are ignored.
-  # Toggle at runtime with /sandbox or Ctrl+S.
-  enabled: true
+  enabled: true           # /sandbox shows the effective policy, Ctrl+S toggles tool confinement
+  strict: false           # refuse unsupported controls instead of warning and enforcing the available subset
+  log_subprocesses: false # request kernel audit logs for denials after exec (ABI 7)
 
-  # Filesystem path restrictions enforced via Landlock LSM.
-  # Paths support $HOME and other environment variable expansion.
-  # Agents and modes can extend these via features.sandbox.extra in their frontmatter.
   restrictions:
+    signals: true         # tools can signal processes in their own session (ABI 6)
+    # abstract_unix: true # isolate abstract sockets per invocation (ABI 6)
+    # unix: [/run/user]   # existing paths allowed for Unix socket connections (ABI 9)
+
+    # Omit a list for no restriction. Use [] to deny all. TCP covers classic TCP only (ABI 4).
+    # UDP requires ABI 10. Port 0 in a bind list allows the kernel to choose an ephemeral port.
+    # network:
+    #   connect:
+    #     tcp: [443]
+    #     udp: [53]
+    #   bind:
+    #     tcp: [0, 8080]
+    #     udp: []
+
+    # Filesystem paths accept environment variables. Use extra to extend them in agents and modes.
     # Read-only paths — tools can read but not write.
     ro:
       - /bin

@@ -207,6 +207,7 @@ func (a *Assistant) restoreSession(ctx context.Context, sess *session.Session) e
 // resetSession returns session-scoped state to that of a fresh conversation. Configuration,
 // the selected agent and runtime toggles are kept.
 func (a *Assistant) resetSession(ctx context.Context) error {
+	a.session.signals.Close()
 	a.builder.Clear()
 	a.builder.UpdateSystemPrompt(ctx, a.SystemPrompt())
 	a.ResetTokens()

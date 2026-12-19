@@ -3,7 +3,9 @@
 package sandbox
 
 import (
+	"context"
 	"errors"
+	"os/exec"
 	"syscall"
 )
 
@@ -24,3 +26,7 @@ func replaceProcess(_ string, _, _ []string) error {
 func KillGroup(_ int) error {
 	return errUnsupported
 }
+
+func serveSession() error { return errUnsupported }
+
+func (s *Session) Run(_ context.Context, _ *exec.Cmd) error { return errUnsupported }

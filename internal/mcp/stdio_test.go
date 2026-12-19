@@ -259,12 +259,21 @@ func confinedServer(t *testing.T) (*Session, string) {
 	srv.Sandbox = true
 
 	confinement := Confinement{
-		WorkDir:   workspace,
-		ReadOnly:  []string{"/usr", "/bin", "/lib", "/lib64", "/etc", filepath.Dir(exe)},
-		ReadWrite: []string{".", "/dev/null"},
+		WorkDir: workspace,
+		Spec: sandbox.ExecSpec{Restrictions: sandbox.Restrictions{
+			ReadOnly:  []string{"/usr", "/bin", "/lib", "/lib64", "/etc", filepath.Dir(exe)},
+			ReadWrite: []string{".", "/dev/null"}, Signals: new(true)}},
 	}
 
-	return connect(t, srv, confinement), workspace
+	s := connect(t, srv, confinement)
+	if s.NeedsConfinement(srv, confinement) {
+		t.Fatal("unchanged policy would restart server")
+	}
+	confinement.Spec.Network.Connect.TCP = []uint16{}
+	if !s.NeedsConfinement(srv, confinement) {
+		t.Fatal("a new port restriction must restart the confined server")
+	}
+	return s, workspace
 }
 
 func TestSandboxedServerConfinesWrites(t *testing.T) {

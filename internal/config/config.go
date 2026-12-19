@@ -175,7 +175,7 @@ func (c *Config) ResolveFeatures(globalFeatures Features, agentName, modeName st
 
 // EffectiveRestrictions returns the merged sandbox restrictions from the already-merged features.
 // All layers (global, agent, mode, task) are merged by rebuildState() before this is called.
-func (c Config) EffectiveRestrictions() Restrictions {
+func (c Config) EffectiveRestrictions() sandbox.ExecSpec {
 	return c.Features.Sandbox.EffectiveRestrictions()
 }
 
@@ -183,9 +183,7 @@ func (c Config) EffectiveRestrictions() Restrictions {
 // the effective sandbox restrictions (whether or not tool sandboxing is enabled), with
 // relative paths resolved against workDir.
 func (c Config) MCPConfinement(workDir string) mcp.Confinement {
-	r := c.EffectiveRestrictions()
-
-	return mcp.Confinement{WorkDir: workDir, ReadOnly: r.ReadOnly, ReadWrite: r.ReadWrite}
+	return mcp.Confinement{WorkDir: workDir, Spec: c.EffectiveRestrictions()}
 }
 
 // EffectiveToolPolicy returns the merged tool policy for a given agent and mode.
@@ -315,14 +313,11 @@ func (c Config) BuildAgent(
 	sandboxDisplay := ""
 
 	if sandboxEnabled {
-		sb := &sandbox.Sandbox{WorkDir: paths.Work}
-		sb.AddReadOnly(restrictions.ReadOnly...)
-		sb.AddReadWrite(restrictions.ReadWrite...)
-
+		sb := restrictions.Resolve(paths.Work)
 		sandboxDisplay = sb.String(true)
 	}
 
-	data.Sandbox = NewSandboxData(sandboxEnabled, sandboxEnabled, restrictions, sandboxDisplay)
+	data.Sandbox = NewSandboxData(sandboxEnabled && sandbox.IsAvailable(), sandboxEnabled, restrictions, sandboxDisplay)
 
 	// ReadBefore and ToolPolicy.
 	rbPolicy := c.Features.ToolExecution.ReadBefore.ToPolicy()

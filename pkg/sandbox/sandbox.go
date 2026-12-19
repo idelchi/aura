@@ -16,6 +16,7 @@ import (
 
 // Sandbox defines the set of filesystem paths and their access levels for Landlock enforcement.
 type Sandbox struct {
+	spec      ExecSpec
 	ReadOnly  types
 	ReadWrite types
 
@@ -64,9 +65,7 @@ func (t *types) Length() int {
 
 // IsAvailable reports whether the kernel supports Landlock.
 func IsAvailable() bool {
-	_, err := syscall.LandlockGetABIVersion()
-
-	return err == nil
+	return ABI() > 0
 }
 
 // NumberOfRules returns the total number of registered read and write rules.
@@ -91,20 +90,23 @@ func (s *Sandbox) HasRules() bool {
 
 // Apply enforces the sandbox by applying all registered Landlock rules.
 func (s *Sandbox) Apply() error {
-	if len(s.ReadWrite.Folders) > 0 {
-		abi, err := syscall.LandlockGetABIVersion()
-		if err != nil {
-			return fmt.Errorf("checking Landlock ABI: %w", err)
-		}
-
-		// WithRefer plus BestEffort disables all enforcement on ABI 1.
-		// Refuse that downgrade instead of silently dropping the sandbox.
-		if abi < 2 {
-			return fmt.Errorf("writable directories require Landlock ABI 2 or newer (kernel provides ABI %d)", abi)
-		}
+	abi, err := syscall.LandlockGetABIVersion()
+	if err != nil {
+		return fmt.Errorf("checking Landlock ABI: %w", err)
+	}
+	if err := s.spec.Check(abi); err != nil {
+		return err
+	}
+	// WithRefer plus BestEffort drops the entire ruleset on ABI 1.
+	if len(s.ReadWrite.Folders) > 0 && abi < 2 {
+		return fmt.Errorf("writable directories require Landlock ABI 2 or newer (kernel provides ABI %d)", abi)
 	}
 
-	rules := make([]landlock.Rule, 0, s.NumberOfRules())
+	p := s.spec.plan(abi)
+	rules := p.rules
+	if abi >= 9 {
+		rules = append(rules, s.unixRules()...)
+	}
 
 	for _, dir := range s.ReadOnly.Folders {
 		rules = append(rules, landlock.RODirs(dir))
@@ -122,7 +124,7 @@ func (s *Sandbox) Apply() error {
 		rules = append(rules, landlock.RWFiles(file))
 	}
 
-	if err := landlock.V5.BestEffort().RestrictPaths(rules...); err != nil {
+	if err := p.config.Restrict(rules...); err != nil {
 		return fmt.Errorf("applying Landlock restrictions: %w", err)
 	}
 
@@ -164,11 +166,12 @@ func (s *Sandbox) String(omitReadOnly ...bool) string {
 	return heredoc.Docf(`
 		Landlock Sandbox Restrictions:
 		%s
+		%s
 
 		If you encountered 'permission denied' errors, you are most probably hitting the intended sandbox restrictions.
 
 		You are currently in: %q
-	`, sections, cwd)
+	`, s.spec.Status(ABI()), sections, cwd)
 }
 
 // addPaths resolves each path and adds it to both the Landlock rules (dst) and

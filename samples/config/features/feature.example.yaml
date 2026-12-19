@@ -184,10 +184,13 @@ guardrail:
       - Patch
     disabled: []                 # glob patterns — matching tools skipped (applied after enabled)
 
-# Sandbox feature.
+# Sandbox feature. See sandbox/sandbox.example.yaml for socket and port rules.
 sandbox:
-  enabled: true                  # global enforcement toggle
+  enabled: true                  # tool enforcement toggle
+  strict: false
+  log_subprocesses: false
   restrictions:
+    signals: true
     ro:                          # read-only paths — tools can read but not write
       - /bin
       - /etc

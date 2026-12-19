@@ -74,6 +74,17 @@ func Command(flags *core.Flags) *cli.Command {
 				Usage:       "No printouts during sandbox setup",
 				Destination: &flags.Tools.Headless,
 			},
+			&cli.StringFlag{
+				Name:        "sandbox-spec",
+				Hidden:      true,
+				Destination: &flags.Tools.SandboxSpec,
+			},
+			&cli.BoolFlag{
+				Name:        "sandbox",
+				Category:    "Sandbox:",
+				Usage:       "Apply the configured sandbox policy to this invocation",
+				Destination: &flags.Tools.Sandbox,
+			},
 			&cli.BoolFlag{
 				Name:        "ro",
 				Category:    "Sandbox:",
@@ -264,8 +275,22 @@ func Command(flags *core.Flags) *cli.Command {
 				}
 
 				// Apply sandbox right before execution
-				if err := applySandbox(cmd.Writer, readOnlyPaths, readWritePaths, tf.Headless); err != nil {
-					return core.OutputError(cmd.Writer, tf.JSON, err)
+				spec := sandbox.ExecSpec{Restrictions: sandbox.Restrictions{ReadOnly: readOnlyPaths, ReadWrite: readWritePaths}}
+				switch {
+				case tf.SandboxSpec != "":
+					if err := json.Unmarshal([]byte(tf.SandboxSpec), &spec); err != nil {
+						return core.OutputSetupError(cmd.Writer, tf.JSON, err)
+					}
+				case tf.Sandbox:
+					if tf.RO || len(readOnlyPaths) > 0 || len(readWritePaths) > 0 {
+						return core.OutputSetupError(cmd.Writer, tf.JSON, fmt.Errorf("--sandbox cannot be combined with explicit paths or --ro"))
+					}
+					spec = cfg.EffectiveRestrictions()
+				}
+				if tf.Sandbox || tf.SandboxSpec != "" || len(readOnlyPaths) > 0 || len(readWritePaths) > 0 {
+					if err := applySandbox(cmd.Writer, spec, tf.Headless); err != nil {
+						return core.OutputSetupError(cmd.Writer, tf.JSON, err)
+					}
 				}
 
 				argsMap, err := parseArgs(args[1:], t.Schema(), tf.Raw)
@@ -297,29 +322,15 @@ func Command(flags *core.Flags) *cli.Command {
 	}
 }
 
-// applySandbox applies Landlock sandbox with the given paths.
-func applySandbox(w io.Writer, readOnlyPaths, readWritePaths []string, headless bool) error {
-	if !sandbox.IsAvailable() {
-		return nil
-	}
-
-	if len(readOnlyPaths) == 0 && len(readWritePaths) == 0 {
-		return nil
-	}
-
-	sb := &sandbox.Sandbox{WorkDir: core.WorkDir}
-
-	sb.AddReadOnly(readOnlyPaths...)
-	sb.AddReadWrite(readWritePaths...)
-
+// applySandbox runs immediately before executing the selected tool.
+func applySandbox(w io.Writer, spec sandbox.ExecSpec, headless bool) error {
+	sb := spec.Resolve(core.WorkDir)
 	if err := sb.Apply(); err != nil {
 		return fmt.Errorf("applying sandbox: %w", err)
 	}
-
 	if !headless {
 		fmt.Fprintln(w, color.RedString(sb.String()))
 	}
-
 	return nil
 }
 

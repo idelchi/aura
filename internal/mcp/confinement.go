@@ -3,6 +3,7 @@ package mcp
 import (
 	"bufio"
 	"io"
+	"reflect"
 	"strings"
 	"sync"
 
@@ -14,14 +15,14 @@ import (
 // `sandbox: true`: the session's effective sandbox restrictions, with relative paths
 // resolved against WorkDir (the server's working directory).
 type Confinement struct {
-	WorkDir   string
-	ReadOnly  []string
-	ReadWrite []string
+	WorkDir string
+	Spec    sandbox.ExecSpec
 }
 
-// Spec returns the launcher specification of the confinement.
-func (c Confinement) Spec() sandbox.ExecSpec {
-	return sandbox.ExecSpec{ReadOnly: c.ReadOnly, ReadWrite: c.ReadWrite}
+// NeedsConfinement reports whether the running server must be replaced.
+// Landlock is inherited at process creation and cannot be relaxed in place.
+func (s *Session) NeedsConfinement(server Server, next Confinement) bool {
+	return s.Sandboxed != server.Sandbox || server.Sandbox && !reflect.DeepEqual(s.confinement, next)
 }
 
 // stderrLines bounds the server stderr kept for diagnostics.

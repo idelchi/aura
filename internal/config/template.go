@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/idelchi/aura/pkg/llm/model"
+	"github.com/idelchi/aura/pkg/sandbox"
 	"github.com/idelchi/godyl/pkg/path/folder"
 )
 
@@ -150,7 +151,7 @@ type SandboxData struct {
 }
 
 // NewSandboxData creates template-friendly SandboxData from sandbox state and merged restrictions.
-func NewSandboxData(enabled, requested bool, r Restrictions, display string) SandboxData {
+func NewSandboxData(enabled, requested bool, r sandbox.ExecSpec, display string) SandboxData {
 	return SandboxData{
 		Enabled:   enabled,
 		Requested: requested,

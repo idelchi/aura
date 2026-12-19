@@ -24,8 +24,9 @@ type Session struct {
 	Required  bool           // configured as required
 	Sandboxed bool           // launched under Landlock confinement
 
-	process *exec.Cmd    // confined launcher process, whose group is reaped on Close
-	calls   atomic.Int64 // sequence of tool call request IDs
+	confinement Confinement
+	process     *exec.Cmd    // confined launcher process, whose group is reaped on Close
+	calls       atomic.Int64 // sequence of tool call request IDs
 }
 
 // NewSession connects to a server and discovers its tools.
@@ -46,7 +47,7 @@ func NewSession(ctx context.Context, name string, server Server, confinement Con
 		return nil, withStderr(err, stderr)
 	}
 
-	sess := &Session{Name: name, Client: c, Required: server.Required, Sandboxed: server.Sandbox, process: process}
+	sess := &Session{Name: name, Client: c, Required: server.Required, Sandboxed: server.Sandbox, process: process, confinement: confinement}
 
 	// List available tools
 	result, err := c.ListTools(ctx, mcplib.ListToolsRequest{})

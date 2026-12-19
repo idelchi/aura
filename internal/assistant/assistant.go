@@ -93,6 +93,7 @@ type resolvedState struct {
 
 // sessionState groups session lifecycle state.
 type sessionState struct {
+	signals    sandbox.Session
 	callLimits calllimit.Limiter // conversation-scoped tool usage, independent of retained messages
 	manager    *session.Manager
 	stats      *stats.Stats
@@ -129,6 +130,8 @@ type toolState struct {
 
 // toggleState groups boolean runtime toggles.
 type toggleState struct {
+	sandboxWarning   string
+	sandboxOverride  *bool
 	verbose          bool
 	auto             bool
 	doneActive       bool
@@ -409,6 +412,7 @@ func (a *Assistant) rebuildInjectors() {
 
 // Close releases all resources held by the assistant.
 func (a *Assistant) Close() {
+	a.session.signals.Close()
 	for _, t := range a.rt.AllTools {
 		if cl, ok := t.(tool.Closer); ok {
 			cl.Close()
@@ -757,14 +761,12 @@ func (a *Assistant) injectMessages(injections []injector.Injection) bool {
 }
 
 // buildSandbox constructs a Sandbox from merged restrictions for lightweight path checks.
-func buildSandbox(enabled bool, restrictions config.Restrictions, workDir string) *sandbox.Sandbox {
+func buildSandbox(enabled bool, restrictions sandbox.ExecSpec, workDir string) *sandbox.Sandbox {
 	if !enabled {
 		return nil
 	}
 
-	sb := &sandbox.Sandbox{WorkDir: workDir}
-	sb.AddReadOnly(restrictions.ReadOnly...)
-	sb.AddReadWrite(restrictions.ReadWrite...)
+	sb := restrictions.Resolve(workDir)
 
 	if !sb.HasRules() {
 		return nil

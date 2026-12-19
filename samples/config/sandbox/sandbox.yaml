@@ -1,6 +1,7 @@
 sandbox:
   enabled: true
   restrictions:
+    signals: true
     ro:
       - /bin
       - /etc

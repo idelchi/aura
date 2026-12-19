@@ -7,56 +7,78 @@ nav_order: 7
 
 # Landlock Sandboxing
 
-Aura uses Linux Landlock LSM to restrict filesystem access during tool execution.
+Aura runs sandboxable tools in child processes. Linux Landlock limits what those children and their descendants
+can do. The assistant, tools that run in-process and remote MCP servers stay outside that boundary.
 
-## How It Works
-
-When sandboxing is enabled, Aura re-executes itself with Landlock filesystem restrictions applied. Only tools that declare `Sandboxable() true` are affected — other tools (todos, vision, transcribe, speak, query) run without restrictions.
-
-The parent process pipes runtime context (`sdk.Context`) to the child as JSON via `exec.Cmd.Stdin`. This delivers agent name, model info, token state, stats, and workdir to the sandboxed process — the same context that in-process tools receive directly. Tool arguments remain CLI arguments (small, bounded); context bypasses `execve()` entirely via the kernel pipe (no ARG_MAX limit).
+Use `/sandbox` to inspect the detected Landlock ABI, active rules and unavailable controls. Use `/sandbox on`,
+`/sandbox off` or `Ctrl+S` to change tool enforcement for the session.
 
 ## Configuration
 
-**File:** `.aura/config/sandbox/sandbox.yaml`
+The sample in `.aura/config/sandbox/sandbox.yaml` permits reads from system directories and writes to temporary and
+cache paths. Edit mode adds the working directory. It also enables signal isolation where supported.
 
 ```yaml
 sandbox:
   enabled: true
-
+  strict: false
+  log_subprocesses: false
   restrictions:
-    # Read-only paths
-    ro:
-      - /bin
-      - /etc
-      - /home
-      - /lib
-      - /lib64
-      - /opt
-      - /run
-      - /sbin
-      - /tmp
-      - /usr
-      - /var
-
-    # Read-write paths
-    rw:
-      - /tmp
-      - $HOME/.cache
-      - $HOME/go
-      - /dev/null
+    signals: true
+    ro: [/bin, /etc, /home, /lib, /lib64, /opt, /run, /sbin, /tmp, /usr, /var]
+    rw: [/tmp, $HOME/.cache, $HOME/go/pkg/mod, /dev/null]
 ```
 
-Paths support environment variable expansion (`$HOME`, etc.).
+Paths expand environment variables. Relative paths use the effective working directory. Landlock grants rights on
+existing files and directories. Writable directories allow moves and hard links within the writable area. Aura refuses
+writable directory rules on ABI 1, which cannot enforce this policy.
 
-Writable directories permit moves and hard links between directories within the
-writable paths. Moving or linking a file across a read-only boundary remains
-blocked. These operations require Landlock ABI 2 or newer; when Landlock is
-available but too old, applying a sandbox with writable directories returns an
-error rather than dropping filesystem enforcement.
+## Kernel support
+
+Aura queries the running kernel. In best-effort mode it warns about unavailable controls and applies the supported
+ones. Without Landlock, tool restrictions are advisory. Set `strict: true` to reject a policy with missing controls.
+Failures applying supported rules stop that invocation even in best-effort mode.
+
+| Setting | Minimum Landlock ABI | Effect |
+| --- | --- | --- |
+| `ro`, `rw` | 1, full policy at 5 | Limit filesystem access, including truncation and device ioctls on newer kernels. |
+| `network.connect.tcp`, `network.bind.tcp` | 4 | Allow listed classic TCP ports. |
+| `signals` | 6 | Scope signals to the tool session. |
+| `abstract_unix` | 6 | Block connections to abstract Unix sockets outside the invocation's domain. |
+| `log_subprocesses` | 7 | Request kernel audit logging of denials after exec. Requires kernel audit support. |
+| `unix` | 9 | Allow connections to pathname Unix sockets under listed paths. |
+| `network.connect.udp`, `network.bind.udp` | 10 | Allow UDP sends, connections and binds on listed ports. |
+
+With `signals: true`, the first sandboxed tool starts a private launcher. Calls in the same live assistant share a
+signal domain, so a later Bash call can stop a server started earlier. The assistant, launcher and other sessions
+stay outside that domain. Restarting Aura or resuming a saved conversation creates a fresh domain.
+
+## Optional socket rules
+
+These controls are off by default. For each port or Unix path list, omission inherits the previous layer and
+`[]` denies every operation of that kind. An unset list in the final policy imposes no restriction.
+
+```yaml
+sandbox:
+  restrictions:
+    abstract_unix: true
+    unix: []
+    network:
+      connect:
+        tcp: [443]
+        udp: [53]
+      bind:
+        tcp: [0, 8080]
+        udp: []
+```
+
+Port 0 in a bind list allows a kernel-assigned ephemeral port. Port rules apply to all addresses. They do not
+filter Multipath TCP, which some runtimes use by default. Existing open descriptors can also remain usable.
+Use network isolation at the container level if a task needs to be completely offline.
 
 ## Mode and Agent Overrides
 
-Modes and agents can extend or override sandbox restrictions via their `features:` frontmatter. Sandbox config follows the same override semantics as all other features.
+Modes and agents can extend or override sandbox restrictions via their `features:` frontmatter.
 
 Use `extra` to **add** paths on top of whatever the base restrictions resolved to:
 
@@ -77,38 +99,9 @@ features:
       rw: [/tmp, /var/log]
 ```
 
-Other sandbox fields can also be overridden:
-
-```yaml
-features:
-  sandbox:
-    enabled: false # explicitly disable sandbox for this mode/agent
-```
-
-Feature merge order: **Global → Agent → Mode → Task = Effective Features**. All layers use the same override merge — non-nil replaces, nil inherits.
-
-## Requested vs Enabled
-
-Sandbox state is split into two independent flags:
-
-| State         | Meaning                                                                                                             |
-| ------------- | ------------------------------------------------------------------------------------------------------------------- |
-| **Requested** | The user wants sandboxing (set via config `enabled: true`, `/sandbox`, or `Ctrl+S`). Independent of kernel support. |
-| **Enabled**   | Landlock is actually enforcing restrictions. True only when both requested AND the kernel supports Landlock.        |
-
-Landlock requires Linux 6.2+. On older kernels or non-Linux systems, sandboxing is requested but not enforced — tools run without filesystem restrictions.
-
-A user on a system without Landlock support can still request sandbox — the UI shows the distinction (lock vs unlock emoji), and templates can branch on either flag. `/info` and `/sandbox` display both values.
-
-Both states are available in prompt templates as {% raw %}`{{ .Sandbox.Requested }}`{% endraw %} and {% raw %}`{{ .Sandbox.Enabled }}`{% endraw %}. The {% raw %}`{{ .Sandbox.Display }}`{% endraw %} field provides a pre-rendered restriction summary for prompt injection.
-
-## Controls
-
-| Method                    | Description                                           |
-| ------------------------- | ----------------------------------------------------- |
-| `/sandbox` or `/landlock` | Show or toggle sandbox                                |
-| `Ctrl+S`                  | Toggle sandbox on/off                                 |
-| Status bar                | Shows lock emoji (enabled) or unlock emoji (disabled) |
+Values merge in order from global settings through agent, mode, task and CLI overrides. Each list replaces its
+inherited value independently. For example, replacing `network.connect.tcp` preserves `network.connect.udp`.
+A manual sandbox toggle takes precedence over the configured enable flag.
 
 ## MCP Servers
 
@@ -124,13 +117,12 @@ crossroads:
 ```
 
 Aura starts the server through a private entrypoint of its own binary, which applies the same Landlock
-implementation with the session's effective restrictions (`ro` and `rw` above, resolved against the working
-directory) and then executes the server. The confinement applies whether or not tool sandboxing is currently
-enabled, and is inherited by everything the server starts. Writes outside the `rw` paths — including through
-symlinks — fail with permission denied.
+policy with relative paths resolved against the working directory. Each server gets its own signal domain
+when enabled. Aura restarts a confined server when its effective launch policy changes.
+Server confinement stays active even when tool sandboxing is off. Every process the server starts inherits its
+restrictions. Writes outside the `rw` paths fail, including through symlinks.
 
-- The server never starts unconfined: if Landlock is unavailable or cannot be applied, the connection fails (and a
-  `required` server fails startup).
+- If Landlock is unavailable or the rules cannot be applied, the connection fails. A `required` server fails startup.
 - Keep the server's code outside its writable paths (for example in a separate trusted checkout), so the model cannot
   change code that runs with the server's privileges.
 - Temporary and cache paths the server needs (e.g. `TMPDIR`, `UV_CACHE_DIR`) must lie in `rw` paths.
@@ -143,6 +135,9 @@ symlinks — fail with permission denied.
 The `aura tools` command supports sandboxed tool execution:
 
 ```sh
+# Apply the configured policy for this invocation
+aura tools --sandbox Read '{"path": "file.txt"}'
+
 # Run with read-only sandbox
 aura tools --ro Read '{"path": "file.txt"}'
 

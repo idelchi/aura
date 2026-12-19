@@ -16,6 +16,7 @@ import (
 	"github.com/idelchi/aura/pkg/llm/tool"
 	"github.com/idelchi/aura/pkg/llm/tool/call"
 	providers "github.com/idelchi/aura/pkg/providers"
+	"github.com/idelchi/aura/pkg/sandbox"
 )
 
 // maxParseRetries limits how many times the loop retries after malformed tool calls.
@@ -236,8 +237,13 @@ func (a *Assistant) processInputs(ctx context.Context, inputs []ui.UserInput) er
 	a.send(ui.SpinnerMessage{Text: "Preparing..."})
 
 	// Re-read all config from disk so changes made by the LLM (or the user)
-	// in previous turns are picked up. Skips MCP reconnection.
+	// in previous turns are picked up. A stale sandbox must stop this turn.
 	if err := a.reloadConfig(nil); err != nil {
+		_, strict := errors.AsType[*sandbox.UnsupportedPolicy](err)
+		_, stale := errors.AsType[*confinementError](err)
+		if strict || stale {
+			return err
+		}
 		debug.Log("[loop] per-turn reload: %v", err)
 		a.send(
 			ui.CommandResult{
