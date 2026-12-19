@@ -3,6 +3,7 @@ package assistant
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/idelchi/aura/internal/mcp"
 	"github.com/idelchi/aura/internal/providers"
 	"github.com/idelchi/aura/internal/tools/ask"
+	"github.com/idelchi/aura/internal/tools/bash"
 	"github.com/idelchi/aura/internal/tools/done"
 	"github.com/idelchi/aura/internal/tools/edit"
 	"github.com/idelchi/aura/internal/tools/loadtools"
@@ -321,8 +323,13 @@ func (a *Assistant) rebuildState() error {
 	if err != nil {
 		return err
 	}
-	// Agent/mode/task switches can change Edit's argument format without changing
-	// plugin selection. Compare the actual registry, including on first assembly.
+	// Feature overlays can change built-in tools independently of plugins.
+	// Compare the actual registry, including on first assembly.
+	if current, getErr := a.rt.AllTools.Get("Bash"); getErr == nil {
+		if builtin, ok := current.(*bash.Tool); ok && !reflect.DeepEqual(builtin.ToolBash, effective.ToolExecution.Bash) {
+			changed = true
+		}
+	}
 	if current, getErr := a.rt.AllTools.Get("Edit"); getErr == nil {
 		if builtin, ok := current.(*edit.Tool); ok && builtin.IsMultiple() != effective.ToolExecution.EditMultipleEnabled() {
 			changed = true

@@ -41,7 +41,7 @@ Non-empty fields override the compiled-in default; fields you omit keep the defa
 bash:
   description: |
     Run shell commands. Prefer dedicated tools (Read, Glob, Patch) over Bash
-    for file operations. Never prefix commands with 'bash' or 'bash -lc'.
+    for file operations. Pass commands directly without another shell wrapper.
 ```
 
 Multiple tools in one file:

@@ -15,8 +15,6 @@ func sysProcAttr() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{Setpgid: true}
 }
 
-func registerProcess(_ int) {}
-
 func killProcessGroup(pid int, signal syscall.Signal) error {
 	return syscall.Kill(-pid, signal)
 }

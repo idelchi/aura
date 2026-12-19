@@ -925,7 +925,7 @@ func (a *Assistant) runDirectiveBash(ctx context.Context, command string) (strin
 		return a.executeSandboxed(execCtx, "Bash", map[string]any{"command": command}, nil)
 	}
 
-	return bash.New(cfg.Truncation, cfg.Rewrite).Execute(execCtx, map[string]any{"command": command})
+	return bash.New(cfg).Execute(execCtx, map[string]any{"command": command})
 }
 
 // tryFailover attempts to switch to the next fallback agent after a provider failure.

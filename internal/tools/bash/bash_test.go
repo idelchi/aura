@@ -2,6 +2,12 @@ package bash_test
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -15,7 +21,7 @@ func intPtr(n int) *int { return new(n) }
 func TestExecuteEcho(t *testing.T) {
 	t.Parallel()
 
-	tool := bash.New(config.BashTruncation{}, "")
+	tool := bash.New(config.ToolBash{})
 
 	out, err := tool.Execute(context.Background(), map[string]any{"command": "echo hello"})
 	if err != nil {
@@ -30,7 +36,7 @@ func TestExecuteEcho(t *testing.T) {
 func TestExecuteExitCode(t *testing.T) {
 	t.Parallel()
 
-	tool := bash.New(config.BashTruncation{}, "")
+	tool := bash.New(config.ToolBash{})
 
 	out, err := tool.Execute(context.Background(), map[string]any{"command": "exit 1"})
 	if err != nil {
@@ -45,7 +51,7 @@ func TestExecuteExitCode(t *testing.T) {
 func TestExecuteSyntaxError(t *testing.T) {
 	t.Parallel()
 
-	tool := bash.New(config.BashTruncation{}, "")
+	tool := bash.New(config.ToolBash{Shell: "embedded"})
 
 	_, err := tool.Execute(context.Background(), map[string]any{"command": "if then"})
 	if err == nil {
@@ -61,7 +67,7 @@ func TestExecuteWorkdir(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	tool := bash.New(config.BashTruncation{}, "")
+	tool := bash.New(config.ToolBash{})
 
 	out, err := tool.Execute(context.Background(), map[string]any{
 		"command": "pwd",
@@ -79,7 +85,7 @@ func TestExecuteWorkdir(t *testing.T) {
 func TestExecuteStderr(t *testing.T) {
 	t.Parallel()
 
-	tool := bash.New(config.BashTruncation{}, "")
+	tool := bash.New(config.ToolBash{})
 
 	out, err := tool.Execute(context.Background(), map[string]any{"command": "echo err >&2"})
 	if err != nil {
@@ -94,7 +100,7 @@ func TestExecuteStderr(t *testing.T) {
 func TestExecuteTimeout(t *testing.T) {
 	t.Parallel()
 
-	tool := bash.New(config.BashTruncation{}, "")
+	tool := bash.New(config.ToolBash{})
 
 	out, err := tool.Execute(context.Background(), map[string]any{
 		"command":    "sleep 60",
@@ -113,7 +119,7 @@ func TestTruncateOutputDisabled(t *testing.T) {
 	t.Parallel()
 
 	// nil MaxLines means truncation is disabled — full output must be returned.
-	tool := bash.New(config.BashTruncation{}, "")
+	tool := bash.New(config.ToolBash{})
 
 	out, err := tool.Execute(context.Background(), map[string]any{"command": "seq 1 50"})
 	if err != nil {
@@ -139,7 +145,7 @@ func TestTruncateOutputBelowThreshold(t *testing.T) {
 	cfg := config.BashTruncation{
 		MaxLines: new(10),
 	}
-	tool := bash.New(cfg, "")
+	tool := bash.New(config.ToolBash{Truncation: cfg})
 
 	out, err := tool.Execute(context.Background(), map[string]any{"command": "seq 1 5"})
 	if err != nil {
@@ -167,7 +173,7 @@ func TestTruncateOutputAboveThreshold(t *testing.T) {
 		HeadLines: new(3),
 		TailLines: new(3),
 	}
-	tool := bash.New(cfg, "")
+	tool := bash.New(config.ToolBash{Truncation: cfg})
 
 	out, err := tool.Execute(context.Background(), map[string]any{"command": "seq 1 20"})
 	if err != nil {
@@ -201,5 +207,62 @@ func TestTruncateOutputAboveThreshold(t *testing.T) {
 		if strings.Contains(out, absent) {
 			t.Errorf("output contains middle line %q but it should be truncated", absent)
 		}
+	}
+}
+
+func TestShellSelection(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	for _, shell := range []string{"auto", "embedded", "bash"} {
+		b := bash.New(config.ToolBash{Shell: shell})
+		got, err := b.Execute(t.Context(), map[string]any{"command": "echo ok"})
+		if shell == "bash" {
+			if err == nil || !strings.Contains(err.Error(), "native Bash unavailable") {
+				t.Fatalf("explicit Bash without executable: %q %v", got, err)
+			}
+		} else if err != nil || strings.TrimSpace(got) != "ok" {
+			t.Fatalf("%s without Bash: %q %v", shell, got, err)
+		}
+	}
+}
+
+func TestNativeShell(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil || runtime.GOOS == "windows" {
+		t.Skip("requires a Unix Bash installation")
+	}
+	t.Parallel()
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "input"), []byte("world"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b := bash.New(config.ToolBash{Shell: "auto", Rewrite: "export GREETING=hello\n{{ .Command }}"})
+	got, err := b.Execute(t.Context(), map[string]any{
+		"command": `[[ -n ${BASH_VERSION} ]] && echo "${GREETING} $(<input)"; exit 17`,
+		"workdir": dir,
+	})
+	if err != nil || !strings.Contains(got, "hello world") || !strings.Contains(got, "EXIT CODE: 17") {
+		t.Fatalf("rewrite, workdir and exit status: %q %v", got, err)
+	}
+	b = bash.New(config.ToolBash{Shell: "bash", Truncation: config.BashTruncation{MaxOutputBytes: new(3)}})
+	got, err = b.Execute(t.Context(), map[string]any{"command": "printf abcdef"})
+	if err != nil || !strings.HasPrefix(got, "abc\n[output capped") {
+		t.Fatalf("byte limit: %q %v", got, err)
+	}
+}
+
+func TestBackgroundProcessAcrossCalls(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil || runtime.GOOS == "windows" {
+		t.Skip("requires a Unix Bash installation")
+	}
+	t.Parallel()
+	b := bash.New(config.ToolBash{Shell: "bash"})
+	got, err := b.Execute(t.Context(), map[string]any{"command": `sleep 10 </dev/null >/dev/null 2>&1 & echo "$!"`})
+	pid, parseErr := strconv.Atoi(strings.TrimSpace(got))
+	if err != nil || parseErr != nil || pid <= 1 {
+		t.Fatalf("background PID: %q %v", got, err)
+	}
+	got, err = b.Execute(t.Context(), map[string]any{"command": fmt.Sprintf("kill -0 %d && kill %d", pid, pid)})
+	if err != nil || got != "" {
+		t.Fatalf("stop process: %q %v", got, err)
 	}
 }

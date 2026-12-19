@@ -617,11 +617,6 @@ func (a *Assistant) executeSandboxed(ctx context.Context, toolName string, args 
 		cmdArgs = append(cmdArgs, "--without-plugins")
 	}
 
-	// The parent selected this argument schema using resolved agent/mode/task
-	// settings. A fresh child must execute the same schema, even when the global
-	// configuration selects the other form.
-	cmdArgs = append(cmdArgs, "--override", fmt.Sprintf("features.tools.edit_multiple=%t", execution.EditMultipleEnabled()))
-
 	// Subcommand + subcommand-specific flags.
 	cmdArgs = append(cmdArgs, "tools", "--json", "--raw", "-H")
 
@@ -658,10 +653,12 @@ func (a *Assistant) executeSandboxed(ctx context.Context, toolName string, args 
 		cmd.Env = merged.AsSlice()
 	}
 
-	// Pipe sdk.Context to child via stdin (bypasses ARG_MAX).
-	sdkCtx := plugins.BuildSDKContext(a.InjectorState())
-
-	ctxJSON, err := json.Marshal(sdkCtx)
+	// Keep the resolved settings and SDK context out of command-line arguments.
+	ctxJSON, err := json.Marshal(tools.SandboxContext{
+		SDK:          plugins.BuildSDKContext(a.InjectorState()),
+		Bash:         execution.Bash,
+		EditMultiple: execution.EditMultipleEnabled(),
+	})
 	if err != nil {
 		return "", fmt.Errorf("sandbox context marshal: %w", err)
 	}

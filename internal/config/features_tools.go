@@ -31,8 +31,10 @@ func (r ReadBeforeConfig) ToPolicy() tool.ReadBeforePolicy {
 	return p
 }
 
-// ToolBash groups Bash tool configuration (truncation + command rewrite).
+// ToolBash groups Bash tool configuration.
 type ToolBash struct {
+	// Shell selects native Bash or the embedded interpreter. Auto prefers Bash on PATH.
+	Shell string `yaml:"shell"`
 	// Truncation controls middle-truncation of Bash tool output.
 	Truncation BashTruncation `yaml:"truncation"`
 	// Rewrite is a Go text/template applied to every Bash tool command before execution.
@@ -75,7 +77,7 @@ type ToolExecution struct {
 	// RejectionMessage is the fmt template sent back as the tool result when rejected.
 	// Receives two %d arguments: estimated tokens, limit.
 	RejectionMessage string `yaml:"rejection_message"`
-	// Bash groups Bash tool configuration (truncation + command rewrite).
+	// Bash groups Bash tool configuration.
 	Bash ToolBash `yaml:"bash"`
 	// UserInputMaxPercentage is the context-fill percentage above which user input messages are rejected.
 	// Prevents massive messages (typed, @Bash, @File) from entering the conversation and causing
@@ -130,6 +132,12 @@ func (t ToolExecution) ValidateResolved() error {
 
 	if t.TokenBudget < 0 {
 		return fmt.Errorf("tools.token_budget must be non-negative, got %d", t.TokenBudget)
+	}
+
+	switch t.Bash.Shell {
+	case "", "auto", "bash", "embedded":
+	default:
+		return fmt.Errorf("tools.bash.shell must be auto, bash or embedded, got %q", t.Bash.Shell)
 	}
 
 	return t.CallLimits.Validate()

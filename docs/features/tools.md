@@ -490,6 +490,30 @@ For each tool call in the main conversation, Aura follows these steps.
    checks output size and runs `AfterToolExecution` plugins. A size rejection after a successful call preserves an
    acknowledgement so the model knows the operation succeeded.
 
+## Bash execution
+
+Set `tools.bash.shell` in a features file or `features.tools.bash.shell` on an agent, mode or task.
+The Bash tool and `@Bash[...]` directives use this setting. Task hooks and loop commands use their own interpreter.
+
+| Shell | Behaviour |
+| --- | --- |
+| `auto` (default) | Use Bash on the local PATH when available, otherwise use the embedded interpreter. |
+| `bash` | Require native Bash. A missing executable fails the call. |
+| `embedded` | Use the built-in mvdan/sh interpreter. Background job IDs such as `g1` are local to one call. |
+
+Each call starts a fresh shell. Native execution uses `bash -c` and skips the Windows System32 WSL launcher.
+To keep a server running across calls, redirect all three streams and save the process ID. For example, in a Unix
+workspace with a writable `/tmp` directory, run these commands in separate Bash calls.
+
+```sh
+./server </dev/null >/tmp/server.log 2>&1 & echo "$!" >/tmp/server.pid
+curl -fsS http://localhost:8000/
+kill "$(cat /tmp/server.pid)"
+```
+
+The caller owns the process. Aura applies the tool timeout to the foreground command and does not track detached jobs.
+The same sandbox restrictions apply to both shells.
+
 ## Output Truncation
 
 Bash output is truncated in two stages:

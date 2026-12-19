@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -54,7 +57,8 @@ func (lb *LimitedBuffer) Write(p []byte) (int, error) {
 
 	if len(p) > remaining {
 		lb.hit = true
-		p = p[:remaining]
+		lb.buf.Write(p[:remaining])
+		return len(p), nil
 	}
 
 	return lb.buf.Write(p)
@@ -77,35 +81,31 @@ func execHandlerMiddleware(killTimeout time.Duration) func(interp.ExecHandlerFun
 				return interp.ExitStatus(127)
 			}
 
-			cmd := newCommand(path, args, hc)
-
-			err = cmd.Start()
-			if err == nil {
-				registerProcess(cmd.Process.Pid)
-
-				stopf := context.AfterFunc(ctx, func() {
-					pgid := cmd.Process.Pid
-
-					if killTimeout <= 0 {
-						_ = killProcessGroup(pgid, syscall.SIGKILL)
-
-						return
-					}
-
-					_ = killProcessGroup(pgid, syscall.SIGTERM)
-
-					time.Sleep(killTimeout)
-
-					_ = killProcessGroup(pgid, syscall.SIGKILL)
-				})
-				defer stopf()
-
-				err = cmd.Wait()
-			}
-
-			return handleExecError(ctx, hc, err)
+			return runCommand(ctx, newCommand(path, args, hc), hc, killTimeout)
 		}
 	}
+}
+
+// runCommand applies the same timeout and exit status handling to both shells.
+func runCommand(ctx context.Context, cmd *exec.Cmd, hc interp.HandlerContext, killTimeout time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return handleExecError(ctx, hc, err)
+	}
+
+	pid := cmd.Process.Pid
+	stop := context.AfterFunc(ctx, func() {
+		if killTimeout > 0 {
+			_ = killProcessGroup(pid, syscall.SIGTERM)
+			time.Sleep(killTimeout)
+		}
+		_ = killProcessGroup(pid, syscall.SIGKILL)
+	})
+	defer stop()
+
+	return handleExecError(ctx, hc, cmd.Wait())
 }
 
 // execEnv converts an expand.Environ to a []string for os/exec.
@@ -130,39 +130,44 @@ type Inputs struct {
 	TimeoutMS int64  `json:"timeout_ms,omitempty" jsonschema:"description=Command timeout in milliseconds (default: 15000)"`
 }
 
-// Tool implements the Bash command execution tool using mvdan/sh interpreter.
+// Tool runs commands with the configured shell.
 type Tool struct {
 	tool.Base
 
-	Timeout    time.Duration
-	Truncation config.BashTruncation
-	Rewrite    string
+	config.ToolBash
+
+	Timeout time.Duration
+	native  string
 
 	mu        sync.Mutex
 	tempFiles []string
 }
 
 // New creates a new Bash tool with documentation.
-func New(truncation config.BashTruncation, rewrite string) *Tool {
+func New(cfg config.ToolBash) *Tool {
+	path := bashPath(cfg.Shell)
+	description := "Run a command in a fresh embedded shell (mvdan/sh). Background jobs are local to this call."
+	if path != "" || cfg.Shell == "bash" {
+		description = "Run a command in a fresh Bash process. For a background server redirect stdin, stdout and stderr, then save $! to stop it later."
+	}
+
 	return &Tool{
-		Truncation: truncation,
-		Rewrite:    rewrite,
+		ToolBash: cfg,
+		native:   path,
 		Text: tool.Text{
-			Description: `Execute shell commands inside a bash session.`,
+			Description: description,
 			Usage: heredoc.Doc(`
 					Use for general shell commands when no dedicated tool fits.
 					Avoid using Bash for file reading, writing, or editing.
-					NEVER prefix the command with 'bash', 'bash -lc', or anything similar.
+					Pass the command directly without an extra shell wrapper.
 
 					Keep ordinary commands short and focused; avoid arbitrary sleeps.
 					Known builds or test suites may need a longer timeout_ms; allow realistic headroom for their expected runtime.
 					Preserve the command's exit status when filtering output, and check for timeout markers.
 					A successful tool call does not by itself mean the command succeeded.
 
-					Output is byte-capped at 1MB per stream (stdout/stderr) to prevent memory issues.
-					Output over 200 lines is automatically truncated to the first 100 and last 80 lines.
-					The full output is saved to a temp file shown in the truncation message.
-					Use Read or Rg on that file to access the complete output.
+					Output limits apply separately to bytes per stream and displayed lines.
+					If truncated output includes a file path, use Read or Rg to inspect the saved output.
 				`),
 			Examples: heredoc.Doc(`
 					{"command": "go build ."}
@@ -171,6 +176,21 @@ func New(truncation config.BashTruncation, rewrite string) *Tool {
 				`),
 		},
 	}
+}
+
+// bashPath resolves once so the tool description matches the interpreter.
+func bashPath(shell string) string {
+	if shell == "embedded" {
+		return ""
+	}
+
+	path, err := exec.LookPath("bash")
+	// Windows ships a WSL launcher called bash.exe. It runs in a different OS.
+	if err != nil || runtime.GOOS == "windows" && strings.EqualFold(filepath.Dir(path), filepath.Join(os.Getenv("SystemRoot"), "System32")) {
+		return ""
+	}
+
+	return path
 }
 
 // Name returns the tool's identifier.
@@ -197,7 +217,7 @@ func (t *Tool) Schema() tool.Schema {
 	return tool.GenerateSchema[Inputs](t)
 }
 
-// Execute runs the bash command using mvdan/sh interpreter.
+// Execute rewrites the command before passing it to the selected shell.
 func (t *Tool) Execute(ctx context.Context, args map[string]any) (string, error) {
 	params, err := tool.ValidateInput[Inputs](args, t.Schema())
 	if err != nil {
@@ -221,13 +241,6 @@ func (t *Tool) Execute(ctx context.Context, args map[string]any) (string, error)
 		}
 
 		command = buf.String()
-	}
-
-	parser := syntax.NewParser()
-
-	file, err := parser.Parse(strings.NewReader(command), "")
-	if err != nil {
-		return "", fmt.Errorf("syntax error: %w", err)
 	}
 
 	// Determine timeout
@@ -261,35 +274,16 @@ func (t *Tool) Execute(ctx context.Context, args map[string]any) (string, error)
 		stderrWriter = NewStreamingWriter(stderr, cb)
 	}
 
-	// Build interpreter options
+	wd := tool.WorkDirFromContext(ctx)
+	if params.Workdir != "" {
+		wd = tool.ResolvePath(ctx, os.ExpandEnv(params.Workdir))
+	}
 	taskEnv := task.EnvFromContext(ctx)
 	environ := taskEnv.MergedWith(env.FromEnv())
-
-	opts := []interp.RunnerOption{
-		interp.StdIO(nil, stdoutWriter, stderrWriter),
-		interp.Env(expand.ListEnviron(environ.AsSlice()...)),
-		interp.ExecHandlers(execHandlerMiddleware(time.Second)),
-	}
-
-	// Set working directory: explicit param > context workdir.
-	wd := params.Workdir
-	if wd == "" {
-		wd = tool.WorkDirFromContext(ctx)
-	}
-
-	if wd != "" {
-		wd = tool.ResolvePath(ctx, os.ExpandEnv(wd))
-		opts = append(opts, interp.Dir(wd))
-	}
-
-	// Create interpreter
-	runner, err := interp.New(opts...)
-	if err != nil {
-		return "", fmt.Errorf("creating shell runner: %w", err)
-	}
-
-	// Execute
-	err = runner.Run(execCtx, file)
+	err = t.run(execCtx, command, interp.HandlerContext{
+		Dir: wd, Env: expand.ListEnviron(environ.AsSlice()...),
+		Stdout: stdoutWriter, Stderr: stderrWriter,
+	})
 
 	// Flush any remaining streaming output.
 	if sw, ok := stdoutWriter.(*StreamingWriter); ok {
@@ -332,11 +326,46 @@ func (t *Tool) Execute(ctx context.Context, args map[string]any) (string, error)
 			return t.truncateOutput(output, t.Truncation), nil
 		}
 
-		// internal interpreter failure — only real tool error case
+		if errors.Is(err, exec.ErrWaitDelay) {
+			return output, errors.New("shell exited with output pipes still open; check for a running process before retrying with redirected output")
+		}
+
 		return output, fmt.Errorf("command execution: %w", err)
 	}
 
 	return t.truncateOutput(output, t.Truncation), nil
+}
+
+func (t *Tool) run(ctx context.Context, command string, hc interp.HandlerContext) error {
+	const grace = time.Second
+
+	if t.native == "" && t.Shell == "bash" {
+		return errors.New("native Bash unavailable: install Bash on PATH or select tools.bash.shell=embedded")
+	}
+	if t.native != "" {
+		cmd := newCommand(t.native, []string{"bash", "-c", command}, hc)
+		// A background child may inherit the output pipes after Bash exits.
+		cmd.WaitDelay = grace
+		return runCommand(ctx, cmd, hc, grace)
+	}
+
+	script, err := syntax.NewParser().Parse(strings.NewReader(command), "")
+	if err != nil {
+		return fmt.Errorf("syntax error: %w", err)
+	}
+	opts := []interp.RunnerOption{
+		interp.StdIO(nil, hc.Stdout, hc.Stderr),
+		interp.Env(hc.Env),
+		interp.ExecHandlers(execHandlerMiddleware(grace)),
+	}
+	if hc.Dir != "" {
+		opts = append(opts, interp.Dir(hc.Dir))
+	}
+	runner, err := interp.New(opts...)
+	if err != nil {
+		return fmt.Errorf("creating shell runner: %w", err)
+	}
+	return runner.Run(ctx, script)
 }
 
 // truncateOutput middle-truncates output exceeding cfg.MaxLines.

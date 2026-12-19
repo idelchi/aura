@@ -88,6 +88,7 @@ tools:
     Error: Tool result too large (%d tokens, limit %d).
     Narrow the request using the tool's declared parameters.
   bash:
+    shell: auto              # auto prefers native Bash on PATH; bash requires it, embedded uses mvdan/sh
     truncation:
       max_output_bytes: 1048576  # byte cap per stream (stdout/stderr); nil = 1MB default, 0 = disabled
       max_lines: 200             # truncate after N lines (nil = disabled, 0 = exit-code only)

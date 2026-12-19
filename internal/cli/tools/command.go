@@ -20,11 +20,11 @@ import (
 	"github.com/idelchi/aura/internal/lsp"
 	"github.com/idelchi/aura/internal/plugins"
 	"github.com/idelchi/aura/internal/todo"
+	"github.com/idelchi/aura/internal/tools"
 	"github.com/idelchi/aura/internal/tools/assemble"
 	"github.com/idelchi/aura/internal/ui"
 	"github.com/idelchi/aura/pkg/llm/tool"
 	"github.com/idelchi/aura/pkg/sandbox"
-	"github.com/idelchi/aura/sdk"
 )
 
 // Command creates the 'aura tools' command for listing, inspecting, or executing tools.
@@ -143,6 +143,14 @@ func Command(flags *core.Flags) *cli.Command {
 				return core.OutputSetupError(cmd.Writer, tf.JSON, err)
 			}
 			cfg.Features = scratch.Features
+			var parent tools.SandboxContext
+			if tf.SandboxSpec != "" {
+				if err := json.NewDecoder(os.Stdin).Decode(&parent); err != nil {
+					return core.OutputSetupError(cmd.Writer, tf.JSON, fmt.Errorf("reading sandbox context: %w", err))
+				}
+				cfg.Features.ToolExecution.Bash = parent.Bash
+				cfg.Features.ToolExecution.EditMultiple = &parent.EditMultiple
+			}
 			if err := cfg.Features.ValidateResolved(); err != nil {
 				return core.OutputSetupError(cmd.Writer, tf.JSON, err)
 			}
@@ -303,18 +311,8 @@ func Command(flags *core.Flags) *cli.Command {
 					return core.OutputError(cmd.Writer, tf.JSON, err)
 				}
 
-				// Read sdk.Context from stdin (sandbox re-exec pipes it from parent).
-				// Gate on pipe check — io.ReadAll on a terminal fd blocks forever.
-				if stat, err := os.Stdin.Stat(); err == nil && (stat.Mode()&os.ModeCharDevice) == 0 {
-					if stdinData, err := io.ReadAll(os.Stdin); err == nil && len(stdinData) > 0 {
-						var sdkCtx sdk.Context
-
-						if err := json.Unmarshal(stdinData, &sdkCtx); err != nil {
-							debug.Log("sandbox context unmarshal: %v", err)
-						} else {
-							ctx = tool.WithSDKContext(ctx, sdkCtx)
-						}
-					}
+				if tf.SandboxSpec != "" {
+					ctx = tool.WithSDKContext(ctx, parent.SDK)
 				}
 
 				output, execErr := core.ExecuteTool(ctx, t, argsMap, eventsCh, interactive)

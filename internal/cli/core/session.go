@@ -350,6 +350,10 @@ func NewAssistant(
 		return nil, nil, err
 	}
 
+	if err := scratch.Features.ValidateResolved(); err != nil {
+		return nil, nil, fmt.Errorf("validating features: %w", err)
+	}
+
 	// Load only effective plugins so excluded hooks, tools and commands never start.
 	var pluginCache *plugins.Cache
 

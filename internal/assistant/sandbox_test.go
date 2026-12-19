@@ -109,3 +109,36 @@ func TestSandboxRequiredServerRejectsUnsupportedChange(t *testing.T) {
 		t.Fatal("lost the original server during a failed transition")
 	}
 }
+
+func TestBashShellOverlays(t *testing.T) {
+	a := selectionAssistant(t)
+	key, mode := a.cfg.Modes.GetWithKey(a.agent.Mode)
+	mode.Metadata.Features.ToolExecution.Bash.Shell = "embedded"
+	a.cfg.Modes[key] = *mode
+	for _, shell := range []string{"embedded", "bash", "invalid"} {
+		if shell != "embedded" {
+			nodes, err := override.Cache(&config.OverrideTarget{}, []string{"features.tools.bash.shell=" + shell})
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.overrideNodes = nodes
+		}
+		err := a.RebuildState()
+		if shell == "invalid" {
+			if err == nil || !strings.Contains(err.Error(), "tools.bash.shell") {
+				t.Fatalf("invalid shell: %v", err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := a.agent.Tools.Get("Bash")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(b.Schema().Description, "embedded") != (shell == "embedded") {
+			t.Fatalf("%s: %s", shell, b.Schema().Description)
+		}
+	}
+}

@@ -30,7 +30,16 @@ import (
 	writetool "github.com/idelchi/aura/internal/tools/write"
 	"github.com/idelchi/aura/internal/ui"
 	"github.com/idelchi/aura/pkg/llm/tool"
+	"github.com/idelchi/aura/sdk"
 )
+
+// SandboxContext carries per-call state that the tool subprocess cannot load
+// from disk, including the caller's resolved agent, mode and task settings.
+type SandboxContext struct {
+	SDK          sdk.Context
+	Bash         config.ToolBash
+	EditMultiple bool
+}
 
 // ToolResult represents structured output for tool execution.
 type ToolResult struct {
@@ -70,7 +79,7 @@ func All(
 	qt.Events = events
 
 	tools := tool.Tools{
-		bash.New(cfg.Features.ToolExecution.Bash.Truncation, cfg.Features.ToolExecution.Bash.Rewrite),
+		bash.New(cfg.Features.ToolExecution.Bash),
 		edittool.New(cfg.Features.ToolExecution.EditMultipleEnabled()),
 		glob.New(),
 		ls.New(),

@@ -16,8 +16,6 @@ func sysProcAttr() *syscall.SysProcAttr {
 	return nil
 }
 
-func registerProcess(_ int) {}
-
 func killProcessGroup(pid int, _ syscall.Signal) error {
 	// On Windows, we can't use process groups the same way
 	p, err := os.FindProcess(pid)

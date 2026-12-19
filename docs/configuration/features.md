@@ -191,6 +191,7 @@ tools:
     Error: Tool result too large (%d tokens, limit %d).
     Narrow the request using the tool's declared parameters.
   bash:
+    shell: auto # auto, bash or embedded
     truncation:
       max_output_bytes: 1048576 # 1MB per stream; 0 = disabled
       max_lines: 200
