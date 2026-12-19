@@ -49,6 +49,9 @@ Use `/compact` to trigger compaction manually at any time.
 | `timeout`                | 0s         | Total compaction/recovery deadline; 0 uses only the caller deadline |
 | `max_tokens`             | 0          | Absolute token count trigger (overrides `threshold` when set)    |
 | `keep_last_messages`     | 10         | Messages preserved during compaction                             |
+| `strategy`               | adaptive   | `adaptive` tries one pass when it fits, `fixed` splits up front  |
+| `receipts.max_length`    | 4096       | Total receipt bytes in the rebuilt context, 0 disables receipts  |
+| `receipts.excerpt_length` | 200       | Bytes per receipt, 0 keeps tool names and status only           |
 | `chunks`                 | 1          | Maximum sequential chunks (1 disables splitting)                 |
 | `agent`                  | Compaction | Agent for generating summaries                                   |
 | `prompt`                 |            | Named prompt for self-compaction (overrides `agent`)             |
@@ -110,10 +113,15 @@ features:
 
 ## Chunked Compaction
 
-When `chunks` exceeds 1, Aura first tries a single summary if the request at `tool_result_max_length` fits the known
-input budget. If the budget is unknown, the request is too large or the provider runs out of context, Aura splits
-the history into up to `chunks` parts before trying shorter tool results. An exhausted explicit output limit still
-stops compaction immediately.
+With `chunks: 1` both strategies use one pass. With a higher chunk count, `strategy` determines when Aura splits.
+
+- `adaptive` first tries a single summary if the request at `tool_result_max_length` fits the known input budget.
+  If the budget is unknown, the request is too large or the provider runs out of context, Aura splits before trying
+  shorter tool results.
+- `fixed` splits the history into the requested number of chunks immediately, or fewer when there are too few
+  messages or splitting would separate tool calls from results.
+
+An exhausted explicit output limit stops compaction immediately in either strategy.
 
 Each chunk receives the preceding summary. Tool calls stay with their results. Only the final request includes the
 current todo state.
@@ -172,8 +180,14 @@ are approximations, not the provider's tokenizer, so provider overflow handling 
 `timeout` bounds the whole recovery, including all chunks and retries. It cannot extend the parent task deadline.
 For a short automated assessment, a single chunk and a bounded timeout avoid multiplying summarization calls.
 
-After compaction, Aura also attaches actual current-turn tool receipts outside the model-generated summary.
-The section has a 4 KiB budget, with at most 200 bytes of each response, independent of `tool_result_max_length`.
+## Tool receipts
+
+After compaction, Aura attaches current-turn tool receipts outside the generated summary. `receipts.max_length`
+bounds the entire section including headings and omission notices. Zero disables it. If the metadata alone exceeds
+the budget, Aura omits the section. `receipts.excerpt_length` limits response text per call, cutting at a UTF-8
+boundary. Zero retains tool names and status only. Both limits are nonnegative byte counts and can be overridden
+independently. `tool_result_max_length` separately controls what the summarizer sees.
+
 Aura prioritizes the latest response per tool, then fills remaining space with recent calls. It keeps the original
 order and call numbers and marks omissions and excerpts. Plugins still have the full current-turn tool history.
 

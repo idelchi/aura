@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/idelchi/aura/internal/config"
+	"github.com/idelchi/aura/internal/config/override"
 )
 
 // TestCompactionInputBudget derives a summarization request's input limit from the
@@ -51,5 +52,62 @@ func TestCompactionInputBudget(t *testing.T) {
 				t.Fatal("budget has no explanation")
 			}
 		})
+	}
+}
+
+func TestCompactionSettings(t *testing.T) {
+	t.Parallel()
+
+	var target config.OverrideTarget
+	c := &target.Features.Compaction
+	if err := c.ApplyDefaults(); err != nil {
+		t.Fatal(err)
+	}
+
+	if total, excerpt := c.Receipts.Limits(); total != 4096 || excerpt != 200 || c.Strategy != config.CompactionAdaptive {
+		t.Fatalf("unexpected defaults: %d, %d, %q", total, excerpt, c.Strategy)
+	}
+
+	c.Receipts = config.CompactionReceipts{MaxLength: new(8192), ExcerptLength: new(500)}
+	overlay := config.Features{Compaction: config.Compaction{
+		Strategy: config.CompactionFixed,
+		Receipts: config.CompactionReceipts{ExcerptLength: new(0)},
+	}}
+	if err := target.Features.MergeFrom(overlay); err != nil {
+		t.Fatal(err)
+	}
+
+	if total, excerpt := c.Receipts.Limits(); total != 8192 || excerpt != 0 || c.Strategy != config.CompactionFixed {
+		t.Fatalf("unexpected overlay: %d, %d, %q", total, excerpt, c.Strategy)
+	}
+
+	if err := override.ApplyAll(&target, []string{
+		"features.compaction.strategy=adaptive",
+		"features.compaction.receipts.max_length=0",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if total, excerpt := c.Receipts.Limits(); total != 0 || excerpt != 0 || c.Strategy != config.CompactionAdaptive {
+		t.Fatalf("unexpected overrides: %d, %d, %q", total, excerpt, c.Strategy)
+	}
+
+	if err := c.ValidateResolved(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCompactionRejectsInvalidOverrides(t *testing.T) {
+	t.Parallel()
+
+	for _, field := range []string{"strategy=unknown", "receipts.max_length=-1", "receipts.excerpt_length=-1"} {
+		var target config.OverrideTarget
+		if err := override.Apply(&target, "features.compaction."+field); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := target.Features.Compaction.ValidateResolved(); err == nil {
+			t.Errorf("accepted %s", field)
+		}
 	}
 }

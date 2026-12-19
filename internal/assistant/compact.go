@@ -9,6 +9,7 @@ import (
 
 	humanize "github.com/dustin/go-humanize"
 
+	"github.com/idelchi/aura/internal/config"
 	"github.com/idelchi/aura/internal/debug"
 	"github.com/idelchi/aura/internal/injector"
 	"github.com/idelchi/aura/internal/ui"
@@ -433,7 +434,7 @@ func (a *Assistant) CompactWith(ctx context.Context, force bool, keepLast int) e
 
 	// Wrap summary in compaction markers
 	wrappedSummary := wrapCompactionSummary(summary, a.tools.todo.String(), len(a.tools.todo.FindPending()))
-	receipts := compactionReceipts(a.loop.toolHistory)
+	receipts := compactionReceipts(a.loop.toolHistory, cfg.Receipts)
 	wrappedSummary += receipts
 
 	// Rebuild conversation: replace history, then refresh system prompt.
@@ -520,9 +521,8 @@ func (a *Assistant) CompactOnce(
 	})
 }
 
-// CompactChunks uses one pass when the full configured evidence fits a known
-// budget. Otherwise it summarizes up to n chunks sequentially, carrying the
-// previous summary forward and choosing each chunk's tool-result length independently.
+// CompactChunks summarizes up to n chunks sequentially. Adaptive compaction
+// first tries a single pass when the full evidence fits a known input budget.
 func (a *Assistant) CompactChunks(
 	ctx context.Context,
 	resolved FeatureResolution,
@@ -537,7 +537,7 @@ func (a *Assistant) CompactChunks(
 	}
 
 	// Try only the first length here. Prefer splitting to discarding evidence.
-	if budget.IsKnown() && len(lengths) > 0 {
+	if a.cfg.Features.Compaction.Strategy != config.CompactionFixed && budget.IsKnown() && len(lengths) > 0 {
 		summary, err := a.CompactOnce(ctx, resolved, toCompact, lengths[:1], budget, true)
 		overflow := errors.Is(err, ErrCompactionInputBudget) || errors.Is(err, providererrors.ErrContextExhausted)
 		needsRoom := errors.Is(err, ErrCompactionSummaryCutOff) && !errors.Is(err, errCompactionOutputLimit)

@@ -30,11 +30,44 @@ type Compaction struct {
 	// request uses the first length, starting with ToolResultMaxLen, whose estimated
 	// input fits InputBudget, and moves on after a provider context overflow.
 	TruncationRetries []int `yaml:"truncation_retries"`
-	// Chunks limits sequential summaries when the full request cannot fit
-	// or the input budget is unknown. One disables splitting.
+	// Chunks limits sequential summaries. One disables splitting.
 	Chunks int `yaml:"chunks"`
+	// Strategy controls whether to try one pass before splitting.
+	Strategy CompactionStrategy `yaml:"strategy"`
+	// Receipts bounds the tool responses attached after summarization.
+	Receipts CompactionReceipts `yaml:"receipts"`
 	// Prune controls tool result pruning to keep context lean.
 	Prune Prune `yaml:"prune"`
+}
+
+// CompactionStrategy controls how Aura uses the configured chunk count.
+type CompactionStrategy string
+
+const (
+	CompactionAdaptive CompactionStrategy = "adaptive"
+	CompactionFixed    CompactionStrategy = "fixed"
+)
+
+// CompactionReceipts uses pointer fields so zero overrides an inherited limit.
+type CompactionReceipts struct {
+	// MaxLength bounds the whole section in bytes. Zero disables receipts.
+	MaxLength *int `yaml:"max_length"`
+	// ExcerptLength bounds each response in bytes. Zero omits response text.
+	ExcerptLength *int `yaml:"excerpt_length"`
+}
+
+// Limits returns the effective section and per-response byte budgets.
+func (r CompactionReceipts) Limits() (total, excerpt int) {
+	total, excerpt = 4096, 200
+	if r.MaxLength != nil {
+		total = *r.MaxLength
+	}
+
+	if r.ExcerptLength != nil {
+		excerpt = *r.ExcerptLength
+	}
+
+	return total, excerpt
 }
 
 // Prune holds configuration for tool result pruning.
@@ -119,9 +152,14 @@ func (m PruneMode) AtCompaction() bool {
 
 // ApplyDefaults sets sane defaults for zero-valued fields.
 func (c *Compaction) ApplyDefaults() error {
+	if c.Strategy == "" {
+		c.Strategy = CompactionAdaptive
+	}
+
 	if err := c.ValidateResolved(); err != nil {
 		return err
 	}
+
 	if c.Threshold == 0 {
 		c.Threshold = 80
 	}
@@ -150,6 +188,20 @@ func (c Compaction) ValidateResolved() error {
 	if c.Timeout < 0 {
 		return fmt.Errorf("compaction.timeout must be nonnegative")
 	}
+
+	if c.Strategy != "" && c.Strategy != CompactionAdaptive && c.Strategy != CompactionFixed {
+		return fmt.Errorf("compaction.strategy must be adaptive or fixed, got %q", c.Strategy)
+	}
+
+	total, excerpt := c.Receipts.Limits()
+	if total < 0 {
+		return fmt.Errorf("compaction.receipts.max_length must be nonnegative")
+	}
+
+	if excerpt < 0 {
+		return fmt.Errorf("compaction.receipts.excerpt_length must be nonnegative")
+	}
+
 	return nil
 }
 

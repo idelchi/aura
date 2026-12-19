@@ -5,23 +5,22 @@ import (
 	"strings"
 
 	"github.com/MakeNowJust/heredoc/v2"
-	"github.com/idelchi/aura/internal/injector"
 
+	"github.com/idelchi/aura/internal/config"
+	"github.com/idelchi/aura/internal/injector"
 	"github.com/idelchi/aura/pkg/llm/message"
 	"github.com/idelchi/aura/pkg/llm/roles"
 	"github.com/idelchi/aura/pkg/truncate"
 )
 
-// The entire receipt section stays in the rebuilt context. Bounding individual
-// responses alone still lets a long turn exhaust the context after compaction.
-const (
-	receiptExcerptBytes = 200
-	receiptSectionBytes = 4 * 1024
-)
-
 // compactionReceipts retains actual current-turn tool responses outside the
 // model-generated summary. They describe execution, never inferred side effects.
-func compactionReceipts(calls []injector.ToolCall) string {
+func compactionReceipts(calls []injector.ToolCall, cfg config.CompactionReceipts) string {
+	total, excerpt := cfg.Limits()
+	if total == 0 {
+		return ""
+	}
+
 	const footer = "[END CURRENT TURN TOOL RECEIPTS]"
 
 	var result strings.Builder
@@ -31,6 +30,18 @@ func compactionReceipts(calls []injector.ToolCall) string {
 		result.WriteString("No tools were invoked in this turn.\n")
 	}
 
+	const omitted = "%d of %d receipts omitted for space. Original call numbers retained.\n"
+
+	remaining := total - result.Len() - len(footer)
+	if len(calls) > 0 {
+		remaining -= len(fmt.Sprintf(omitted, len(calls), len(calls)))
+	}
+
+	// Never attach a partial header or leave a receipt section open.
+	if remaining < 0 {
+		return ""
+	}
+
 	// Give each tool's latest response priority so frequent calls cannot
 	// displace a one-off acknowledgement. Fill spare space with recent calls.
 	latest := make(map[string]int)
@@ -38,9 +49,6 @@ func compactionReceipts(calls []injector.ToolCall) string {
 		latest[call.Name] = i
 	}
 
-	const omitted = "%d of %d receipts omitted for space. Original call numbers retained.\n"
-
-	remaining := receiptSectionBytes - result.Len() - len(footer) - len(fmt.Sprintf(omitted, len(calls), len(calls)))
 	selected := make(map[int]string)
 
 	for _, newest := range []bool{true, false} {
@@ -49,7 +57,7 @@ func compactionReceipts(calls []injector.ToolCall) string {
 				continue
 			}
 
-			entry := formatReceipt(i+1, calls[i])
+			entry := formatReceipt(i+1, calls[i], excerpt)
 			if len(entry) > remaining {
 				// Do not backfill a gap in recent history with old, shorter responses.
 				if !newest {
@@ -77,14 +85,23 @@ func compactionReceipts(calls []injector.ToolCall) string {
 	return result.String()
 }
 
-func formatReceipt(number int, call injector.ToolCall) string {
+func formatReceipt(number int, call injector.ToolCall, excerpt int) string {
+	if excerpt == 0 {
+		status := "returned"
+		if call.Error != "" {
+			status = "failed"
+		}
+
+		return fmt.Sprintf("%d. %s %s [response omitted]\n", number, call.Name, status)
+	}
+
 	output := call.Result
 	if call.Error != "" {
 		output = "Execution failed: " + call.Error
 	}
 
 	marker := ""
-	if shown := truncate.Prefix(output, receiptExcerptBytes); len(shown) < len(output) {
+	if shown := truncate.Prefix(output, excerpt); len(shown) < len(output) {
 		marker = fmt.Sprintf(" [receipt excerpt: first %d of %d bytes; the rest is not shown]", len(shown), len(output))
 		output = shown
 	}

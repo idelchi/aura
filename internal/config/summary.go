@@ -113,10 +113,14 @@ func (f Features) SummaryDisplay() string {
 	}
 
 	// compaction
+	total, excerpt := f.Compaction.Receipts.Limits()
 	write("compaction",
 		kv("threshold", fmt.Sprintf("%.0f%%", f.Compaction.Threshold)),
 		kv("agent", f.Compaction.Agent),
 		kv("chunks", strconv.Itoa(f.Compaction.Chunks)),
+		kv("strategy", string(f.Compaction.Strategy)),
+		kv("receipts.max_length", strconv.Itoa(total)),
+		kv("receipts.excerpt_length", strconv.Itoa(excerpt)),
 	)
 
 	// title

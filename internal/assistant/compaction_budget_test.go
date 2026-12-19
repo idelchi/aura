@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/idelchi/aura/internal/config"
 	"github.com/idelchi/aura/internal/injector"
 	"github.com/idelchi/aura/pkg/llm/message"
 	"github.com/idelchi/aura/pkg/llm/model"
@@ -113,11 +114,11 @@ func TestCompactionReceipts(t *testing.T) {
 		{Name: "Gotify", Result: "Notification suppressed [INFO]: task (minimum level: ERROR)"},
 		{Name: "logs", Result: strings.Repeat("x", 500)},
 		{Name: "Bash", Error: "exit status 1: " + strings.Repeat("é", 300)},
-	})
+	}, config.CompactionReceipts{})
 	if !strings.Contains(got, "Notification suppressed") || strings.Contains(got, "Notification sent") {
 		t.Fatal(got)
 	}
-	if !strings.Contains(got, "[receipt excerpt: first 200 of 500 bytes; the rest is not shown]:\n"+strings.Repeat("x", receiptExcerptBytes)) {
+	if !strings.Contains(got, "[receipt excerpt: first 200 of 500 bytes; the rest is not shown]:\n"+strings.Repeat("x", 200)) {
 		t.Fatalf("long receipt not excerpted with its size: %s", got)
 	}
 	if !strings.Contains(got, "Execution failed: exit status 1") || !strings.Contains(got, "of 633 bytes") || !utf8.ValidString(got) {
@@ -126,7 +127,7 @@ func TestCompactionReceipts(t *testing.T) {
 	if strings.Contains(got, "Notification suppressed [INFO]: task (minimum level: ERROR)\" [receipt") {
 		t.Fatal("a complete receipt was marked as an excerpt")
 	}
-	if !strings.Contains(compactionReceipts(nil), "No tools were invoked") {
+	if !strings.Contains(compactionReceipts(nil, config.CompactionReceipts{}), "No tools were invoked") {
 		t.Fatal("missing no-delivery evidence")
 	}
 }
@@ -142,9 +143,9 @@ func TestCompactionReceiptsBoundLongTurns(t *testing.T) {
 	}
 
 	calls = append(calls, injector.ToolCall{Name: "Bash", Error: "exit status 1"})
-	got := compactionReceipts(calls)
+	got := compactionReceipts(calls, config.CompactionReceipts{})
 
-	if len(got) > receiptSectionBytes || !utf8.ValidString(got) || !strings.HasSuffix(got, "[END CURRENT TURN TOOL RECEIPTS]") {
+	if len(got) > 4096 || !utf8.ValidString(got) || !strings.HasSuffix(got, "[END CURRENT TURN TOOL RECEIPTS]") {
 		t.Fatalf("invalid receipt section (%d bytes)", len(got))
 	}
 
@@ -159,5 +160,32 @@ func TestCompactionReceiptsBoundLongTurns(t *testing.T) {
 		}
 
 		got = rest
+	}
+}
+
+func TestCompactionReceiptLimits(t *testing.T) {
+	calls := []injector.ToolCall{
+		{Name: "Read", Result: strings.Repeat("界", 100)},
+		{Name: "Bash", Error: "exit status 1"},
+	}
+
+	cfg := config.CompactionReceipts{MaxLength: new(640), ExcerptLength: new(10)}
+	got := compactionReceipts(calls, cfg)
+	if len(got) > 640 || !utf8.ValidString(got) || !strings.Contains(got, "first 9 of 300 bytes") {
+		t.Fatalf("unexpected excerpt: %s", got)
+	}
+
+	cfg.ExcerptLength = new(0)
+	got = compactionReceipts(calls, cfg)
+	if !strings.Contains(got, "Read returned [response omitted]") || !strings.Contains(got, "Bash failed [response omitted]") ||
+		strings.Contains(got, "界") || strings.Contains(got, "exit status") {
+		t.Fatalf("unexpected status-only receipts: %s", got)
+	}
+
+	for _, n := range []int{0, 1} {
+		cfg.MaxLength = &n
+		if compactionReceipts(calls, cfg) != "" || compactionReceipts(nil, cfg) != "" {
+			t.Fatalf("rendered a partial receipt section with %d bytes", n)
+		}
 	}
 }

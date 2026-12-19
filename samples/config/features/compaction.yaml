@@ -2,7 +2,11 @@ compaction:
   timeout: 0s # total compaction/recovery budget; 0 adds no deadline beyond the caller
   threshold: 80
   keep_last_messages: 10
+  strategy: adaptive
   chunks: 5
+  receipts:
+    max_length: 4096
+    excerpt_length: 200
   agent: ''
   tool_result_max_length: 65536
   truncation_retries:

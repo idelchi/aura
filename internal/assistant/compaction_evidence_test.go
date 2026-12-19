@@ -262,6 +262,27 @@ func TestCompactionOutputAllowance(t *testing.T) {
 }
 
 func TestCompactionUsesChunksOnlyWhenNeeded(t *testing.T) {
+	t.Run("fixed strategy splits short histories", func(t *testing.T) {
+		a := evidenceAssistant(t, 2, 65536, 4096)
+		a.cfg.Features.Compaction.Strategy = config.CompactionFixed
+		a.cfg.Features.Compaction.Receipts.MaxLength = new(0)
+		a.loop.toolHistory = []injector.ToolCall{{Name: "Read", Result: "receipt"}}
+		readHistory(t, a, "short result")
+		seen := probe(a, summarizeOK)
+
+		if err := a.CompactWith(t.Context(), true, 1); err != nil {
+			t.Fatal(err)
+		}
+
+		if len(*seen) != 2 || toolContent(t, (*seen)[1]) != "short result" {
+			t.Fatalf("expected two sequential chunks, got %d calls", len(*seen))
+		}
+
+		if strings.Contains(a.builder.History()[1].Content, "TOOL RECEIPTS") || len(a.loop.toolHistory) != 1 {
+			t.Fatal("disabling receipts should affect only the rebuilt context")
+		}
+	})
+
 	t.Run("one pass with full evidence", func(t *testing.T) {
 		a := evidenceAssistant(t, 5, 65536, 4096)
 		result := evidence(12000)

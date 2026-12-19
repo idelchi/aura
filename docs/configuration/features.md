@@ -65,7 +65,11 @@ compaction:
   threshold: 80 # context fill % that triggers compaction (1-100)
   # max_tokens: 32000    # absolute token trigger (overrides threshold)
   keep_last_messages: 10
-  chunks: 1 # Maximum sequential chunks when splitting is needed
+  strategy: adaptive # adaptive tries one pass when it fits, fixed splits up front
+  chunks: 1 # maximum sequential chunks (1 disables splitting)
+  receipts:
+    max_length: 4096 # bytes for the whole section (0 disables it)
+    excerpt_length: 200 # bytes per response (0 keeps names and status only)
   agent: Compaction
   # prompt: ""           # named prompt for self-compaction (overrides agent)
   tool_result_max_length: 200 # bytes per tool result sent to the summarizer; longer results are marked excerpts, <= 0 omits them
