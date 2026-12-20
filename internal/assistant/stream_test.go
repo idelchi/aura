@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -34,11 +36,11 @@ func TestStreamRecovery(t *testing.T) {
 				if strings.Contains(string(data), "try again and again") {
 					t.Error("rejected text in request")
 				}
-				if strings.Contains(string(data), "reply repeated itself") != (n == 2) {
+				if strings.Contains(string(data), "reply repeated itself") != (n > 1) {
 					t.Errorf("unexpected retry instruction on request %d", n)
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
-				if n == 1 || repeat && n == 2 {
+				if n < 4 || repeat {
 					for i := 0; i < 30; i++ {
 						fmt.Fprint(w, "data: {\"id\":\"a\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"Time to try again and again. \"}}]}\n\n")
 					}
@@ -65,7 +67,7 @@ func TestStreamRecovery(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 			defer cancel()
 			err = a.ProcessInput(ctx, "run")
-			if repeat && !errors.Is(err, ErrPolicyStopped) || !repeat && err != nil || requests.Load() != 2 {
+			if repeat && !errors.Is(err, errStreamExhausted) || !repeat && err != nil || requests.Load() != 4 {
 				t.Fatalf("requests=%d err=%v", requests.Load(), err)
 			}
 			select {
@@ -78,6 +80,60 @@ func TestStreamRecovery(t *testing.T) {
 				t.Fatal("incorrect conversation after intervention")
 			}
 		})
+	}
+}
+
+func TestStreamHandoff(t *testing.T) {
+	for _, exhaust := range []bool{false, true} {
+		t.Run(fmt.Sprintf("exhaust=%t", exhaust), func(t *testing.T) {
+			files := make(map[string]string)
+			for _, name := range []string{"Test", "Backup"} {
+				script := filepath.Join(t.TempDir(), "steps.json")
+				steps := []map[string]string{{"content": "recovered"}}
+				if name == "Test" || exhaust {
+					steps = nil
+					for range 4 {
+						steps = append(steps, map[string]string{"thinking": strings.Repeat("Drifting. ", 48)})
+					}
+				}
+				data, err := json.Marshal(map[string]any{"steps": steps, "models": []any{map[string]any{"name": "script", "context": 32768}}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(script, data, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				key := strings.ToLower(name)
+				mode := "Ask"
+				if name == "Backup" {
+					mode = "Edit"
+				}
+				files["config/providers/"+key+".yaml"] = fmt.Sprintf("%s:\n  type: script\n  script: %q\n", key, script)
+				files["config/agents/"+key+".md"] = fmt.Sprintf("---\nname: %s\nmodel: {provider: %s, name: script, context: 32768}\nmode: %s\nsystem: Test\n---\n", name, key, mode)
+			}
+			a := pluginAssistant(t, "../../plugins/injectors/repetition", files)
+			if err := a.ProcessOptional(t.Context(), "Pitch an idea", "Backup"); err != nil {
+				t.Fatal(err)
+			}
+			got := a.LastResponse()
+			if got.Exhausted != exhaust || got.Agent != "Backup" || a.agent.Mode != "Ask" || (got.Content == "recovered") == exhaust {
+				t.Fatalf("mode=%q response=%+v", a.agent.Mode, got)
+			}
+			history, _ := json.Marshal(a.builder.History())
+			if strings.Count(string(history), "Pitch an idea") != 1 || strings.Contains(string(history), "Drifting.") {
+				t.Fatal("replayed input or retained rejected output")
+			}
+		})
+	}
+}
+
+func TestStreamStopIsFinal(t *testing.T) {
+	review := streamReview{check: func(sdk.StreamContext) (sdk.StreamResult, error) {
+		return sdk.StreamResult{Stop: "stop now", Exhausted: "no attempts left"}, nil
+	}}
+	err := review.observe("pending", "", true)
+	if !errors.Is(err, ErrPolicyStopped) || errors.Is(err, errStreamExhausted) {
+		t.Fatalf("unexpected recovery on explicit stop: %v", err)
 	}
 }
 

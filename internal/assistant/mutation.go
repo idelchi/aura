@@ -81,6 +81,14 @@ func (a *Assistant) switchAgent(name, reason string, overrides agent.Overrides) 
 	return nil
 }
 
+func (a *Assistant) switchForRecovery(name string) error {
+	overrides := a.invocationOverrides
+	overrides.Model = nil
+	overrides.Provider = nil
+	overrides.Mode = new(a.agent.Mode)
+	return a.switchAgent(name, "recovery", overrides)
+}
+
 // setAgentFailover switches to a fallback agent, stripping --model and --provider
 // CLI overrides (they belong to the primary agent, not the fallback).
 func (a *Assistant) setAgentFailover(name string) error {

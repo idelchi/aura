@@ -148,7 +148,8 @@ Runtime variables:
 | `.LaunchDir` | All          | Directory where aura was invoked   |
 | `.Date`      | All          | Trigger time (filesystem-friendly) |
 | `.Response.Content` | Runtime | Final text of the most recent model turn |
-| `.Response.Agent` | Runtime | Agent that produced that text |
+| `.Response.Agent` | Runtime | Last agent to attempt the response |
+| `.Response.Exhausted` | Runtime | An optional prompt exhausted stream recovery without an answer |
 | `.Item`      | Foreach only | Current line content               |
 | `.Index`     | Foreach only | Zero-based iteration index         |
 | `.Total`     | Foreach only | Total number of items              |
@@ -236,6 +237,26 @@ reasoning settings. Task-wide tool filters still apply across sessions.
 clears when the next model turn, task, loop item or retry begins. It excludes reasoning, intermediate tool calls and
 the resumed session's previous answers. Prefix interpolated text with your own instructions to keep the answer from
 becoming a command. Use `shellQuote` for shell arguments.
+
+A task prompt can start with `/optional [agent]` on its own line. If a stream injector exhausts its retries, the
+named agent takes over the pending reply in the same conversation and mode. Completed tools stay in history.
+The backup stays selected for that session until you switch agents. Without a backup, or if the backup also exhausts
+recovery, the task continues with empty `.Response.Content` and `.Response.Exhausted` set to true. Earlier edits remain
+on disk. Cancellation, explicit plugin stops and other errors still fail the task.
+
+{% raw %}
+
+```yaml
+commands:
+  - |
+    /optional Backup
+    Suggest a title for the current draft.
+  - /resume author
+  - |
+    Finish the draft. $[[ if .Response.Exhausted ]]Choose a title.$[[ else ]]Consider this title: $[[ .Response.Content ]]$[[ end ]]
+```
+
+{% endraw %}
 
 For example, run `build` first. Then `review` can request up to three revisions, reusing both conversations.
 The reviewer and worker are ordinary agents. The task controls when each speaks.

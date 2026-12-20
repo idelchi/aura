@@ -180,8 +180,9 @@ func (a *Assistant) SetReadBeforePolicy(p tool.ReadBeforePolicy) error {
 
 // TurnResponse is the accepted final text, independent of session history and compaction.
 type TurnResponse struct {
-	Agent   string
-	Content string
+	Agent     string
+	Content   string
+	Exhausted bool // An optional prompt ran out of recovery attempts without an answer.
 }
 
 // LastResponse survives non-inference commands, including a switch to another conversation.

@@ -1,6 +1,7 @@
 package assistant
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,7 +24,7 @@ func selectionAssistant(t *testing.T) *Assistant {
 	return pluginAssistant(t, "../plugins/testdata/selection")
 }
 
-func pluginAssistant(t *testing.T, plugin string) *Assistant {
+func pluginAssistant(t *testing.T, plugin string, extra ...map[string]string) *Assistant {
 	t.Helper()
 	name := filepath.Base(plugin)
 	home := filepath.Join(t.TempDir(), ".aura")
@@ -65,6 +66,9 @@ func pluginAssistant(t *testing.T, plugin string) *Assistant {
 			    exclude: ["*"]
 			---
 		`),
+	}
+	for _, overrides := range extra {
+		maps.Copy(files, overrides)
 	}
 	for path, content := range files {
 		if err := os.WriteFile(filepath.Join(home, path), []byte(content), 0o600); err != nil {

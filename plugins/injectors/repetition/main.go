@@ -22,7 +22,7 @@ func OnStream(_ context.Context, ctx sdk.StreamContext) (sdk.StreamResult, error
 		return sdk.StreamResult{}, nil
 	}
 	if ctx.Retries >= retries {
-		return sdk.StreamResult{Stop: "repetition recovery exhausted"}, nil
+		return sdk.StreamResult{Exhausted: "repeated output"}, nil
 	}
 
 	return sdk.StreamResult{

@@ -236,10 +236,11 @@ type StreamContext struct {
 }
 
 // StreamResult controls the pending reply. The zero value continues streaming.
-// Stop takes precedence. Neither action commits partial text, reasoning or tools.
+// Stop takes precedence over Exhausted and Retry. All three discard the attempt.
 type StreamResult struct {
-	Retry string // Discard this attempt and request a fresh reply with this one-off instruction.
-	Stop  string // Discard this attempt and end the turn with this error.
+	Retry     string // Discard this attempt and request a fresh reply with this one-off instruction.
+	Exhausted string // Recovery failed. An optional task prompt may hand off or skip this turn.
+	Stop      string // End the turn unconditionally, even for optional prompts.
 }
 
 // AfterResponseContext is passed to AfterResponse hooks.
@@ -300,7 +301,7 @@ type OnAgentSwitchContext struct {
 	Context
 	PreviousAgent string // agent name before switch
 	NewAgent      string // agent name after switch
-	Reason        string // "user", "failover", "task", "cycle", "resume"
+	Reason        string // "user", "failover", "task", "cycle", "resume", "recovery"
 }
 
 // ToolSchema declares a tool's function-calling schema.

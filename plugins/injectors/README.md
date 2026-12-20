@@ -11,7 +11,7 @@ Each injector lives in its own subdirectory with a `plugin.yaml` and one or more
 | done-reminder           | Reminds the LLM to call the Done tool when it stops without finishing             |
 | empty-response          | Nudges the LLM when it returns an empty response                                  |
 | failure-circuit-breaker | Asks the agent to reconsider after consecutive tool failures                     |
-| [repetition](repetition/) | Interrupts exact repetition in streaming reasoning and retries the reply once     |
+| [repetition](repetition/) | Retries a looping reply up to three times by default                             |
 | loop-detection          | Detects consecutive identical tool calls                                          |
 | max-steps               | Disables tools and forces a summary after the iteration limit is reached          |
 | response-validation     | Requests a bounded correction when a final answer violates its response format |

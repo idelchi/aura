@@ -106,7 +106,7 @@ through `aura tools`.
 | Hook                  | Signature                                                                    | When it fires                                               | Returns                                                                                                                                                                                          |
 | --------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `BeforeChat`          | `func(context.Context, sdk.BeforeChatContext) (sdk.Result, error)`           | Before sending messages to the LLM                          | Inject message, append system prompt (`RequestModification`), or skip the LLM call                                                                                                               |
-| `OnStream`            | `func(context.Context, sdk.StreamContext) (sdk.StreamResult, error)`          | During a pending reply                                      | Continue, retry with a one-off instruction, or stop the turn |
+| `OnStream`            | `func(context.Context, sdk.StreamContext) (sdk.StreamResult, error)`          | During a pending reply                                      | Continue, retry, signal exhaustion or stop the turn |
 | `AfterResponse`       | `func(context.Context, sdk.AfterResponseContext) (sdk.Result, error)`        | After receiving the LLM response                            | Skip storing to history, or replace content (`ResponseModification`)                                                                                                                             |
 | `BeforeToolExecution` | `func(context.Context, sdk.BeforeToolContext) (sdk.BeforeToolResult, error)` | Before a tool call executes                                 | Modified args (re-validated against schema), or `Block: true` to prevent execution                                                                                                               |
 | `AfterToolExecution`  | `func(context.Context, sdk.AfterToolContext) (sdk.Result, error)`            | After a tool call completes                                 | Rewrite tool output sent to the LLM via `Result.Output`                                                                                                                                          |
@@ -183,9 +183,13 @@ and at block boundaries. Tool arguments are excluded. Conditions and the base co
 reply. A transport reconnect starts a fresh block without increasing `Retries`.
 
 Return an empty `sdk.StreamResult` to continue. The first intervention wins. `Retry` cancels the request and adds its
-instruction to the next attempt only. `Stop` ends the turn with an error and takes precedence over `Retry`. Aura allows
-up to three hook-requested retries per reply. Both actions discard the rejected reply before history or tool dispatch.
-Previously executed tools stay in history. Text already displayed can remain visible in the terminal and logs.
+instruction to the next attempt only. `Exhausted` signals that recovery failed. Aura also signals exhaustion after
+three retries if a hook asks for another. This fails the turn unless the task opted into
+[`/optional`](../commands/task#handing-work-between-sessions). `Stop` always fails the turn. Within one result,
+`Stop` takes precedence over `Exhausted`, then `Retry`.
+
+Aura discards the rejected reply before history or tool dispatch. Previously executed tools stay in history.
+Text already displayed can remain visible in the terminal and logs.
 
 `sdk.Result.Stop` lets `BeforeChat` and `AfterResponse` terminate a turn with an explicit policy failure.
 It is processed before pending model/tool dispatch; it does not imply successful completion or retry a side effect.

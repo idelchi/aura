@@ -298,7 +298,20 @@ func runCommands(
 
 		stats := asst.SessionStats()
 		before := stats.Snapshot()
-		inputErr := asst.ProcessInput(ctx, cmd)
+		var inputErr error
+		header, prompt, _ := strings.Cut(trimmed, "\n")
+		if fields := strings.Fields(header); fields[0] == "/optional" {
+			if len(fields) > 2 || strings.TrimSpace(prompt) == "" {
+				return proceed, fmt.Errorf("task %q command %d: /optional [agent] requires a prompt on the next line", t.Name, i+1)
+			}
+			backup := ""
+			if len(fields) == 2 {
+				backup = fields[1]
+			}
+			inputErr = asst.ProcessOptional(ctx, prompt, backup)
+		} else {
+			inputErr = asst.ProcessInput(ctx, cmd)
+		}
 		// /resume can restore a large history. Never bill its prior work to this command.
 		after := stats.Snapshot()
 		if metrics != nil {

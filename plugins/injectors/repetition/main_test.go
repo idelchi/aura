@@ -39,8 +39,8 @@ func TestPolicy(t *testing.T) {
 		t.Fatalf("retry: %+v, %v", got, err)
 	}
 	block.Retries = 1
-	if got, err := OnStream(t.Context(), block); err != nil || got.Stop == "" {
-		t.Fatalf("stop: %+v, %v", got, err)
+	if got, err := OnStream(t.Context(), block); err != nil || got.Exhausted == "" {
+		t.Fatalf("exhausted: %+v, %v", got, err)
 	}
 	block.PluginConfig["repetitions"] = 1
 	if _, err := OnStream(t.Context(), block); err == nil {

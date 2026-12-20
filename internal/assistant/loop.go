@@ -216,7 +216,7 @@ func (a *Assistant) processWithTracking(ctx context.Context, inputs []ui.UserInp
 			a.stream.done <- struct{}{}
 		}()
 
-		err := a.processInputs(reqCtx, inputs)
+		err := a.processInputs(reqCtx, inputs, turnOptions{})
 
 		a.send(ui.AssistantDone{Error: err, Cancelled: errors.Is(err, context.Canceled), InputIDs: ids})
 		a.Persist(ui.PersistRun, ids...)
@@ -233,7 +233,12 @@ const (
 	chatFatal                            // unrecoverable — return the error
 )
 
-func (a *Assistant) processInputs(ctx context.Context, inputs []ui.UserInput) error {
+type turnOptions struct {
+	optional bool
+	backup   string
+}
+
+func (a *Assistant) processInputs(ctx context.Context, inputs []ui.UserInput, opts turnOptions) error {
 	a.ClearResponse()
 	a.send(ui.SpinnerMessage{Text: "Preparing..."})
 
@@ -422,8 +427,30 @@ func (a *Assistant) processInputs(ctx context.Context, inputs []ui.UserInput) er
 
 		if errors.Is(err, ErrPolicyStopped) {
 			a.builder.FinalizeAssistant()
+			if !opts.optional || !errors.Is(err, errStreamExhausted) {
+				return err
+			}
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 
-			return err
+			previous := a.agent.Name
+			if opts.backup == "" || strings.EqualFold(previous, opts.backup) {
+				a.loop.response = TurnResponse{Agent: previous, Exhausted: true}
+				a.send(ui.CommandResult{Level: ui.LevelWarn, Message: fmt.Sprintf("Skipping optional reply from %s after stream retries ran out", previous)})
+				return nil
+			}
+
+			// Continue the pending reply in place. Replaying the prompt could
+			// duplicate completed tools. Keep the active mode across the switch.
+			if err := a.switchForRecovery(opts.backup); err != nil {
+				return fmt.Errorf("switching to recovery agent %q: %w", opts.backup, err)
+			}
+			opts.backup = ""
+			a.send(ui.CommandResult{Level: ui.LevelWarn, Message: fmt.Sprintf("%s exhausted recovery, continuing with %s", previous, a.agent.Name)})
+			a.builder.StartAssistant()
+			skipIterationIncrement = true
+			continue
 		}
 		if err != nil {
 			outcome, fatalErr := a.handleChatError(ctx, err, state, &parseRetries, &errorRetries)
@@ -738,7 +765,7 @@ func (a *Assistant) ProcessInput(ctx context.Context, input string) error {
 			if forward && msg != "" {
 				a.send(ui.UserMessagesProcessed{Texts: []string{msg}})
 
-				return a.runTurn(ctx, []ui.UserInput{{Kind: ui.InputPrompt, Text: msg}})
+				return a.runTurn(ctx, []ui.UserInput{{Kind: ui.InputPrompt, Text: msg}}, turnOptions{})
 			}
 
 			if msg != "" {
@@ -752,12 +779,24 @@ func (a *Assistant) ProcessInput(ctx context.Context, input string) error {
 	// Process as user message - blocks until assistant completes all tool calls
 	a.send(ui.UserMessagesProcessed{Texts: []string{input}})
 
-	return a.runTurn(ctx, []ui.UserInput{{Kind: ui.InputPrompt, Text: input}})
+	return a.runTurn(ctx, []ui.UserInput{{Kind: ui.InputPrompt, Text: input}}, turnOptions{})
+}
+
+// ProcessOptional runs a task prompt as text. Only a stream injector exhausting
+// recovery permits a backup or a missing answer. Other errors remain fatal.
+func (a *Assistant) ProcessOptional(ctx context.Context, prompt, backup string) error {
+	if backup != "" && a.cfg.Agents.Get(backup) == nil {
+		return fmt.Errorf("unknown recovery agent %q", backup)
+	}
+	a.ctx = ctx
+	a.session.stats.RecordInteraction()
+	a.send(ui.UserMessagesProcessed{Texts: []string{prompt}})
+	return a.runTurn(ctx, []ui.UserInput{{Kind: ui.InputPrompt, Text: prompt}}, turnOptions{optional: true, backup: backup})
 }
 
 // runTurn processes inputs as one turn and persists the session whatever the outcome.
-func (a *Assistant) runTurn(ctx context.Context, inputs []ui.UserInput) error {
-	err := a.processInputs(ctx, inputs)
+func (a *Assistant) runTurn(ctx context.Context, inputs []ui.UserInput, opts turnOptions) error {
+	err := a.processInputs(ctx, inputs, opts)
 
 	if persistErr := a.Persist(ui.PersistRun, inputIDs(inputs)...); persistErr != nil {
 		return errors.Join(err, persistErr)
