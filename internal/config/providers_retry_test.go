@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/idelchi/aura/internal/config"
+	"github.com/idelchi/aura/pkg/yamlutil"
 )
 
 func TestProviderRetryValidation(t *testing.T) {
@@ -14,8 +15,8 @@ func TestProviderRetryValidation(t *testing.T) {
 		valid bool
 	}{
 		{"defaults", config.Retry{}, true},
-		{"enabled", config.Retry{MaxAttempts: 2, BaseDelay: "2s", MaxDelay: "1m"}, true},
-		{"negative attempts", config.Retry{MaxAttempts: -1}, false},
+		{"enabled", config.Retry{MaxAttempts: new(2), BaseDelay: "2s", MaxDelay: "1m"}, true},
+		{"negative attempts", config.Retry{MaxAttempts: new(-1)}, false},
 		{"bad base", config.Retry{BaseDelay: "oops"}, false},
 		{"bad maximum", config.Retry{MaxDelay: "oops"}, false},
 		{"zero base", config.Retry{BaseDelay: "0s"}, false},
@@ -31,7 +32,27 @@ func TestProviderRetryValidation(t *testing.T) {
 		})
 	}
 	base, maximum, err := (config.Retry{}).Delays()
-	if err != nil || base != time.Second || maximum != 30*time.Second {
+	if err != nil || base != 2*time.Second || maximum != time.Minute {
 		t.Fatalf("defaults: %s %s %v", base, maximum, err)
+	}
+}
+
+func TestRetryBudgetFromYAML(t *testing.T) {
+	for input, want := range map[string]int{
+		"type: openai":             10,
+		"retry: {base_delay: 3s}":  10,
+		"retry: {max_attempts: 0}": 0,
+		"retry: {max_attempts: 2}": 2,
+	} {
+		var p config.Provider
+		if err := yamlutil.StrictUnmarshal([]byte(input), &p); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.ApplyDefaults(); err != nil {
+			t.Fatal(err)
+		}
+		if got := p.Retry.Attempts(); got != want {
+			t.Errorf("%q: %d retries, want %d", input, got, want)
+		}
 	}
 }

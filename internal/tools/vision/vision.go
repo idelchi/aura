@@ -16,7 +16,6 @@ import (
 	"github.com/idelchi/aura/pkg/llm/message"
 	"github.com/idelchi/aura/pkg/llm/request"
 	"github.com/idelchi/aura/pkg/llm/roles"
-	"github.com/idelchi/aura/pkg/llm/stream"
 	"github.com/idelchi/aura/pkg/llm/tool"
 )
 
@@ -166,9 +165,7 @@ func (t *Tool) Execute(ctx context.Context, args map[string]any) (string, error)
 		ContextLength: visionAgent.Model.Context,
 	}
 
-	noopStream := stream.Func(func(_, _ string, _ bool) error { return nil })
-
-	response, _, err := visionAgent.Provider.Chat(ctx, req, noopStream)
+	response, _, err := visionAgent.Provider.Chat(ctx, req, nil)
 	if err != nil {
 		return "", fmt.Errorf("vision chat: %w", err)
 	}

@@ -66,12 +66,11 @@ provider_name:
   # Values: chat, embed, rerank, transcribe, synthesize.
   # capabilities: []
 
-  # Retry for transient Chat() failures. Disabled by default (max_attempts: 0).
-  # Applies to every provider type; max_attempts counts retries after the first request.
+  # Defaults for transient chat failures on every provider. Set max_attempts to 0 to opt out.
   retry:
-    max_attempts: 0
-    base_delay: 1s
-    max_delay: 30s
+    max_attempts: 10
+    base_delay: 2s
+    max_delay: 1m
 ```
 
 Retries belong to each individual Chat call, including calls made by feature agents. They use exponential backoff with
@@ -80,11 +79,14 @@ jitter for network failures, rate limits and temporary server errors. `max_attem
 `max_delay >= base_delay`; the maximum caps jitter too. A rate limit's `Retry-After` (seconds, HTTP date or
 `retry-after-ms`) is a minimum wait and may exceed `max_delay`. Aura does not sleep after the final failed attempt.
 
-Once a streaming callback receives output, Aura returns any subsequent error without replaying that response. A caller
-that supplies no callback has exposed no partial output and can retry. Cancellation and the caller's deadline interrupt
-both requests and backoff waits. Authentication, invalid requests, exhausted credit and context-window errors are not
-retried. This policy does not rerun tools or whole tasks, and does not govern model discovery, embeddings or other
-non-chat operations. Task `foreach.retries` is separate: it repeats an entire item and can repeat its tool actions.
+Aura shows the retry number and wait before reconnecting. If a stream breaks mid-reply, the interrupted text may
+remain visible. Aura marks the interruption and starts the reply afresh. Only the completed answer enters model
+history or dispatches tools. Streaming library callers must install `providers.WithRetryHandler` to separate attempts
+if they want retries after receiving partial output.
+
+Cancellation and the caller's deadline interrupt requests and backoff waits. Authentication failures, invalid requests,
+exhausted credit and context-window errors stop immediately. Retries cover chat requests only. They do not rerun tools,
+whole tasks, model discovery or embeddings. Task `foreach.retries` repeats an entire item and can repeat tool actions.
 
 For `type: openai`, set `api: responses` when using the OpenAI API or a gateway that implements Responses.
 Set `api: chat_completions` for a server that only implements Chat Completions. This explicit choice also applies

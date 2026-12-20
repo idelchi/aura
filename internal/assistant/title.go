@@ -65,7 +65,7 @@ func (a *Assistant) GenerateTitle(ctx context.Context) (string, error) {
 		Shift:         true,
 	}
 
-	response, _, err := resolved.provider.Chat(ctx, req, noopStream)
+	response, _, err := resolved.provider.Chat(ctx, req, nil)
 	if err != nil {
 		return "", fmt.Errorf("title generation chat: %w", err)
 	}

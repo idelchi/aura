@@ -36,22 +36,30 @@ const (
 )
 
 // Retry configures exponential-backoff retry for transient Chat() failures.
-// Zero value (MaxAttempts: 0) means retry is disabled.
 type Retry struct {
 	// MaxAttempts counts retries after the initial request. 0 = one request, no retries.
-	MaxAttempts int `yaml:"max_attempts"`
-	// BaseDelay is the initial delay between retries (Go duration). Default "1s".
+	MaxAttempts *int `yaml:"max_attempts"`
+	// BaseDelay is the initial delay between retries (Go duration). Default "2s".
 	BaseDelay string `yaml:"base_delay"`
-	// MaxDelay is the maximum delay between retries (Go duration). Default "30s".
+	// MaxDelay is the maximum delay between retries (Go duration). Default "1m".
 	MaxDelay string `yaml:"max_delay"`
+}
+
+// Attempts counts retries after the initial request. An explicit zero opts out.
+func (r Retry) Attempts() int {
+	if r.MaxAttempts == nil {
+		return 10
+	}
+
+	return *r.MaxAttempts
 }
 
 // Delays resolves and validates the retry policy independently of provider type.
 func (r Retry) Delays() (base, maximum time.Duration, err error) {
-	if r.MaxAttempts < 0 {
+	if r.Attempts() < 0 {
 		return 0, 0, fmt.Errorf("retry.max_attempts must not be negative")
 	}
-	base, maximum = time.Second, 30*time.Second
+	base, maximum = 2*time.Second, time.Minute
 	if r.BaseDelay != "" {
 		base, err = time.ParseDuration(r.BaseDelay)
 		if err != nil {
@@ -96,7 +104,7 @@ type Provider struct {
 	// without affecting long-running streaming responses.
 	Timeout string `yaml:"timeout"`
 	// Retry configures exponential-backoff retry for transient Chat() failures.
-	// Disabled by default (MaxAttempts: 0). Applies to every provider type.
+	// Applies to every provider type. Set max_attempts to zero to disable.
 	Retry Retry `yaml:"retry"`
 	// Capabilities declares what this provider supports (chat, embed, rerank, transcribe, synthesize).
 	// Empty means all capabilities. Chat implies model listing.

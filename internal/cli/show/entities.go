@@ -246,11 +246,14 @@ func providersCommand(flags *core.Flags) *cli.Command {
 				d.Field("Models.Exclude", strings.Join(p.Models.Exclude, ", "))
 			}
 
-			if p.Retry.MaxAttempts > 0 {
-				d.Field(
-					"Retry",
-					fmt.Sprintf("max=%d base=%s max=%s", p.Retry.MaxAttempts, p.Retry.BaseDelay, p.Retry.MaxDelay),
-				)
+			if retries := p.Retry.Attempts(); retries > 0 {
+				base, maximum, err := p.Retry.Delays()
+				if err != nil {
+					return err
+				}
+				d.Field("Retry", fmt.Sprintf("max=%d base=%s max=%s", retries, base, maximum))
+			} else {
+				d.Field("Retry", "disabled")
 			}
 
 			fmt.Println(d)

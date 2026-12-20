@@ -37,7 +37,7 @@ func TestChatRetryBudgetAcrossHTTPProviders(t *testing.T) {
 				defer server.Close()
 				p, err := New(config.Provider{
 					Type: kind, URL: server.URL, Token: "test", Timeout: "1s",
-					Retry: config.Retry{MaxAttempts: retries, BaseDelay: "1ms", MaxDelay: "1ms"},
+					Retry: config.Retry{MaxAttempts: new(retries), BaseDelay: "1ms", MaxDelay: "1ms"},
 				})
 				if err != nil {
 					t.Fatal(err)
@@ -56,7 +56,7 @@ func TestChatRetryBudgetAcrossHTTPProviders(t *testing.T) {
 
 func TestAuthenticatedProvidersUseAuraRetryPolicy(t *testing.T) {
 	for _, kind := range []string{"copilot", "codex", "openrouter"} {
-		p, err := New(config.Provider{Type: kind, Token: "test", Timeout: "1s", Retry: config.Retry{MaxAttempts: 2}})
+		p, err := New(config.Provider{Type: kind, Token: "test", Timeout: "1s", Retry: config.Retry{MaxAttempts: new(2)}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -88,7 +88,7 @@ func TestOpenAIChatRecoversWithoutDuplicatingOutput(t *testing.T) {
 			}))
 			defer server.Close()
 			p, err := New(config.Provider{Type: "openai", API: api, URL: server.URL, Token: "test", Timeout: "1s",
-				Retry: config.Retry{MaxAttempts: 2, BaseDelay: "1ms", MaxDelay: "1ms"}})
+				Retry: config.Retry{MaxAttempts: new(2), BaseDelay: "1ms", MaxDelay: "1ms"}})
 			if err != nil {
 				t.Fatal(err)
 			}

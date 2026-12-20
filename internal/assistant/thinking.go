@@ -139,7 +139,7 @@ func (a *Assistant) CallRewrite(
 		Shift:         true,
 	}
 
-	response, _, err := resolved.provider.Chat(ctx, req, noopStream)
+	response, _, err := resolved.provider.Chat(ctx, req, nil)
 	if err != nil {
 		return "", fmt.Errorf("thinking chat: %w", err)
 	}

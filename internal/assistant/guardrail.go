@@ -149,7 +149,7 @@ func (a *Assistant) CheckGuardrail(ctx context.Context, scope, toolName, content
 	timeoutCtx, cancel := context.WithTimeout(ctx, cfg.Timeout)
 	defer cancel()
 
-	response, _, err := resolved.provider.Chat(timeoutCtx, req, noopStream)
+	response, _, err := resolved.provider.Chat(timeoutCtx, req, nil)
 	if err != nil {
 		debug.Log("[guardrail] chat error: %v", err)
 

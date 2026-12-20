@@ -137,10 +137,10 @@ func New(provider config.Provider) (Provider, error) {
 
 	// Aura calls Fantasy LanguageModel directly, bypassing Fantasy's agent retry
 	// loop. Own Chat retries here for both native and Fantasy-backed providers.
-	if provider.Retry.MaxAttempts > 0 {
+	if retries := provider.Retry.Attempts(); retries > 0 {
 		p = &providers.RetryProvider{
 			Provider:   p,
-			MaxRetries: uint64(provider.Retry.MaxAttempts),
+			MaxRetries: uint64(retries),
 			BaseDelay:  baseDelay,
 			MaxDelay:   maxDelay,
 		}

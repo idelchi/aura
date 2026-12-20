@@ -15,7 +15,6 @@ import (
 	"github.com/idelchi/aura/internal/ui"
 	"github.com/idelchi/aura/pkg/llm/message"
 	"github.com/idelchi/aura/pkg/llm/request"
-	"github.com/idelchi/aura/pkg/llm/stream"
 	"github.com/idelchi/aura/pkg/llm/usage"
 	providererrors "github.com/idelchi/aura/pkg/providers"
 )
@@ -51,9 +50,6 @@ var ErrCompactionExhausted = errors.New("compaction recovery exhausted")
 // maxCompactionAttempts caps the number of compaction retries before giving up.
 // Safety limit — not configurable. Prevents burning LLM calls on misconfigured providers.
 const maxCompactionAttempts = 5
-
-// noopStream is a no-op stream handler used by sub-agent LLM calls (compaction, title, thinking).
-var noopStream = stream.Func(func(_, _ string, _ bool) error { return nil })
 
 // Tokens returns the best available token count for context usage checks.
 // Prefers the actual input tokens from the last API call; falls back to a rough
@@ -698,7 +694,7 @@ func (a *Assistant) requestSummary(
 		// No tools — compaction must not make tool calls
 	}
 
-	response, used, err := resolved.provider.Chat(ctx, req, noopStream)
+	response, used, err := resolved.provider.Chat(ctx, req, nil)
 	if err != nil {
 		return message.Message{}, usage.Usage{}, fmt.Errorf("compaction chat: %w", err)
 	}

@@ -24,7 +24,7 @@ openrouter:
   token: ${OPENROUTER_API_KEY}
   timeout: 3m
   # Retry transient Chat failures (network, rate limits, server errors); available on all provider types.
-  # max_attempts counts retries after the first request: 3 permits four requests total.
+  # Default: 10 retries after the initial request, 2s base, 1m cap. Set max_attempts: 0 to disable.
   retry:
     max_attempts: 3
     base_delay: 2s

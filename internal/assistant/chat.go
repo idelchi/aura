@@ -2,12 +2,16 @@ package assistant
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/idelchi/aura/internal/debug"
+	"github.com/idelchi/aura/internal/ui"
 	"github.com/idelchi/aura/pkg/llm/message"
 	"github.com/idelchi/aura/pkg/llm/thinking"
+	"github.com/idelchi/aura/pkg/providers"
 	"github.com/idelchi/aura/pkg/truncate"
 	"github.com/idelchi/aura/sdk"
 )
@@ -97,7 +101,33 @@ func (a *Assistant) chat(ctx context.Context) (message.Message, error) {
 		int(a.resolved.model.Deref().ContextLength),
 	)
 
+	reconnecting := false
+	ctx = providers.WithRetryHandler(ctx, func(retry providers.RetryNotice) {
+		reconnecting = true
+		reason := "Provider unavailable"
+		switch {
+		case retry.Partial:
+			// Only the display has seen this attempt. History and tool execution
+			// wait for a complete reply, so restart just the pending message.
+			a.builder.FinalizeAssistant()
+			a.builder.StartAssistant()
+			a.loop.streamStarted = false
+			reason = "Stream interrupted, restarting reply"
+		case errors.Is(retry.Err, providers.ErrRateLimit):
+			reason = "Rate limited"
+		}
+		a.send(ui.CommandResult{
+			Level: ui.LevelWarn,
+			Message: fmt.Sprintf("%s. Reconnecting %d/%d in %s…",
+				reason, retry.Attempt, retry.MaxRetries, retry.Delay.Round(time.Millisecond)),
+		})
+	})
+
 	streamFunc := func(thinking, content string, done bool) error {
+		if reconnecting {
+			a.send(ui.CommandResult{Message: "Reconnected."})
+			reconnecting = false
+		}
 		a.loop.streamStarted = true
 
 		if thinking != "" {

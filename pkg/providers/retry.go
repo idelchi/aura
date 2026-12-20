@@ -15,11 +15,26 @@ import (
 	"github.com/idelchi/aura/pkg/llm/usage"
 )
 
+// RetryNotice describes a scheduled retry of one Chat request.
+type RetryNotice struct {
+	Attempt, MaxRetries uint64
+	Delay               time.Duration
+	Err                 error
+	Partial             bool
+}
+
+type retryHandlerKey struct{}
+
+// WithRetryHandler reports retries to the caller. For streaming calls the handler
+// must separate partial output from the next attempt before returning.
+func WithRetryHandler(ctx context.Context, handle func(RetryNotice)) context.Context {
+	return context.WithValue(ctx, retryHandlerKey{}, handle)
+}
+
 // RetryProvider wraps a Provider with exponential-backoff retry logic for Chat().
 // All other Provider methods pass through to the embedded provider unchanged.
 //
-// Retry is stream-safe: once the stream callback has been invoked (partial content
-// emitted to the terminal), the error is marked permanent and no retry is attempted.
+// Streams with visible output can only restart if the caller handles retries.
 type RetryProvider struct {
 	Provider // embedded for pass-through of Models, Model, Estimate, etc.
 
@@ -48,21 +63,26 @@ func (r *RetryProvider) Chat(
 	bo.MaxElapsedTime = 0 // the retry count and caller's context bound the request
 	delay := &retryDelay{BackOff: bo, maximum: r.MaxDelay}
 
+	handle, _ := ctx.Value(retryHandlerKey{}).(func(RetryNotice))
+	var partial bool
+	var attempt uint64
+
 	op := func() error {
 		if ctx.Err() != nil {
 			return backoff.Permanent(cancelled(ctx, lastErr))
 		}
-		called := false
-
-		// Only wrap when fn is non-nil — subagents pass stream.Func(nil).
-		// Wrapping nil would panic when the inner provider calls the callback.
+		partial = false
+		var completed bool
+		var callbackErr error
 		var wrappedFn stream.Func
 
 		if fn != nil {
 			wrappedFn = func(thinking, content string, done bool) error {
-				called = true
+				completed = completed || done
+				partial = partial || thinking != "" || content != ""
+				callbackErr = fn(thinking, content, done)
 
-				return fn(thinking, content, done)
+				return callbackErr
 			}
 		}
 
@@ -71,8 +91,8 @@ func (r *RetryProvider) Chat(
 			return nil
 		}
 
-		// Once streaming started, can't retry — partial output already emitted to terminal.
-		if called {
+		// Never replay a consumer failure or silently concatenate two answers.
+		if completed || callbackErr != nil || (partial && handle == nil) {
 			return backoff.Permanent(lastErr)
 		}
 
@@ -97,7 +117,11 @@ func (r *RetryProvider) Chat(
 	}
 
 	notify := func(err error, d time.Duration) {
+		attempt++
 		debug.Log("[retry] retrying in %s: %v", d, err)
+		if handle != nil {
+			handle(RetryNotice{Attempt: attempt, MaxRetries: r.MaxRetries, Delay: d, Err: err, Partial: partial})
+		}
 	}
 
 	err := backoff.RetryNotify(op, backoff.WithContext(backoff.WithMaxRetries(delay, r.MaxRetries), ctx), notify)
