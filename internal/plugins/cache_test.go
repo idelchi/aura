@@ -1,10 +1,12 @@
 package plugins
 
 import (
-	"github.com/idelchi/aura/internal/config"
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/idelchi/aura/internal/config"
 )
 
 // TestCacheSelection covers lazy loading, all export types, state retention and failure atomicity.
@@ -77,5 +79,16 @@ func TestCacheSelection(t *testing.T) {
 	}
 	if len(c.active) != 0 {
 		t.Fatal("disabled plugin was enabled by include filter")
+	}
+}
+
+func TestMergePluginConfig(t *testing.T) {
+	defaults := map[string]any{"repetitions": 8, "retries": 1, "content": true}
+	global := map[string]any{"retries": 2, "content": false}
+	local := map[string]any{"retries": 0}
+	got := mergePluginConfig(defaults, global, local)
+	want := map[string]any{"repetitions": 8, "retries": 0, "content": false}
+	if !maps.Equal(got, want) || defaults["retries"] != 1 || global["retries"] != 2 {
+		t.Fatalf("got %v, defaults %v, global %v", got, defaults, global)
 	}
 }

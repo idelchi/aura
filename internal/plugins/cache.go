@@ -2,11 +2,11 @@ package plugins
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 
 	"github.com/idelchi/aura/internal/config"
-	"github.com/idelchi/aura/internal/config/merge"
 	"github.com/idelchi/aura/internal/debug"
 	"github.com/idelchi/aura/internal/injector"
 	"github.com/idelchi/aura/internal/slash"
@@ -78,13 +78,11 @@ func (c *Cache) Select(features config.PluginConfig) (bool, error) {
 		if !cfg.IsEnabled() || !matchesFilters(name, features.Include, features.Exclude) {
 			continue
 		}
-		merged, err := mergePluginConfig(cfg.Config, features.Config.Global, features.Config.Local[name])
-		if err != nil {
-			return false, fmt.Errorf("merging config for plugin %q: %w", name, err)
-		}
+		merged := mergePluginConfig(cfg.Config, features.Config.Global, features.Config.Local[name])
 		wanted := loadSettings{unsafe: features.Unsafe, config: merged}
 		p := c.loaded[name]
 		if p == nil || !reflect.DeepEqual(c.settings[name], wanted) {
+			var err error
 			p, err = Load(name, cfg, features.Unsafe, c.configDir, merged)
 			if err != nil {
 				return false, fmt.Errorf("loading plugin: %w", err)
@@ -172,33 +170,19 @@ func (c *Cache) Hooks() []injector.Injector {
 	return hooks
 }
 
-// mergePluginConfig merges three config layers with override semantics:
-// plugin.yaml defaults (lowest) → global features config → local per-plugin config (highest).
-// Returns nil when all sources are empty.
-func mergePluginConfig(pluginDefaults, global, local map[string]any) (map[string]any, error) {
-	if len(pluginDefaults) == 0 && len(global) == 0 && len(local) == 0 {
-		return nil, nil
+// mergePluginConfig overlays individual keys, including explicit false and zero.
+// The regular config merger replaces a whole map when overriding a field.
+func mergePluginConfig(defaults, global, local map[string]any) map[string]any {
+	if len(defaults)+len(global)+len(local) == 0 {
+		return nil
 	}
 
 	merged := make(map[string]any)
+	maps.Copy(merged, defaults)
+	maps.Copy(merged, global)
+	maps.Copy(merged, local)
 
-	if err := merge.Merge(&merged, pluginDefaults); err != nil {
-		return nil, fmt.Errorf("plugin defaults: %w", err)
-	}
-
-	if err := merge.Merge(&merged, global); err != nil {
-		return nil, fmt.Errorf("global config: %w", err)
-	}
-
-	if err := merge.Merge(&merged, local); err != nil {
-		return nil, fmt.Errorf("local config: %w", err)
-	}
-
-	if len(merged) == 0 {
-		return nil, nil
-	}
-
-	return merged, nil
+	return merged
 }
 
 // Close releases all plugin VMs.
