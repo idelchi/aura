@@ -145,6 +145,8 @@ type Parameters struct {
 // Supports nested schemas: Items for array element types, Properties/Required for object fields.
 type Property struct {
 	Type        string
+	Types       []string // JSON Schema also accepts an array of allowed types.
+	AnyOf       []Property
 	Description string
 	Enum        []any
 
@@ -212,6 +214,10 @@ func convertProperty(schema *jsonschema.Schema) Property {
 
 	if schema.Type != "" {
 		prop.Type = schema.Type
+	}
+
+	for _, alternative := range schema.AnyOf {
+		prop.AnyOf = append(prop.AnyOf, convertProperty(alternative))
 	}
 
 	if len(schema.Enum) > 0 {

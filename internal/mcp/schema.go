@@ -44,8 +44,23 @@ func convertSchema(name string, mcpTool mcplib.Tool) tool.Schema {
 func convertProperty(toolName, propName string, propMap map[string]any) tool.Property {
 	prop := tool.Property{}
 
-	if t, ok := propMap["type"].(string); ok {
+	switch t := propMap["type"].(type) {
+	case string:
 		prop.Type = t
+	case []any:
+		for _, typ := range t {
+			if name, ok := typ.(string); ok {
+				prop.Types = append(prop.Types, name)
+			}
+		}
+	}
+
+	if alternatives, ok := propMap["anyOf"].([]any); ok {
+		for _, alternative := range alternatives {
+			if branch, ok := alternative.(map[string]any); ok {
+				prop.AnyOf = append(prop.AnyOf, convertProperty(toolName, propName+".anyOf", branch))
+			}
+		}
 	}
 
 	if d, ok := propMap["description"].(string); ok {

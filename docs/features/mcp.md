@@ -9,6 +9,10 @@ nav_order: 8
 
 Aura supports the Model Context Protocol (MCP) for connecting to external tool servers.
 
+MCP properties can express alternative inputs through `anyOf` or an array of types. Aura passes these through to
+providers, including nested branches. An optional parameter may be omitted, while an explicit `null` can have a
+separate meaning such as clearing an override. The MCP server validates the branch-specific constraints.
+
 ## Configuration
 
 MCP servers are defined in `.aura/config/mcp/*.yaml`:

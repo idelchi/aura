@@ -49,9 +49,16 @@ func convertProperties(props *tool.Properties) *api.ToolPropertiesMap {
 // convertProperty converts a single tool property, recursing into nested types.
 func convertProperty(prop tool.Property) api.ToolProperty {
 	tp := api.ToolProperty{
-		Type:        api.PropertyType{prop.Type},
+		Type:        prop.Types,
 		Description: prop.Description,
 		Enum:        prop.Enum,
+	}
+
+	if prop.Type != "" {
+		tp.Type = api.PropertyType{prop.Type}
+	}
+	for _, branch := range prop.AnyOf {
+		tp.AnyOf = append(tp.AnyOf, convertProperty(branch))
 	}
 
 	if prop.Items != nil {

@@ -31,8 +31,21 @@ func BuildPropertyMap(props *tool.Properties, preserveOrder bool) any {
 
 // BuildPropertyEntry converts a single Property to a JSON Schema map, recursing into nested types.
 func BuildPropertyEntry(prop tool.Property, preserveOrder bool) map[string]any {
-	m := map[string]any{
-		"type": prop.Type,
+	// An unconstrained property or an anyOf union can omit type. An empty
+	// string is never a valid JSON Schema type.
+	m := make(map[string]any)
+	if prop.Type != "" {
+		m["type"] = prop.Type
+	} else if len(prop.Types) > 0 {
+		m["type"] = prop.Types
+	}
+
+	if len(prop.AnyOf) > 0 {
+		alternatives := make([]any, len(prop.AnyOf))
+		for i, branch := range prop.AnyOf {
+			alternatives[i] = BuildPropertyEntry(branch, preserveOrder)
+		}
+		m["anyOf"] = alternatives
 	}
 
 	if prop.Description != "" {
