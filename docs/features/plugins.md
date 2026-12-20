@@ -100,11 +100,13 @@ description: "My custom plugin"
 
 ## Hook Functions
 
-All hooks are optional. Hooks only fire in `aura run`. Plugin tools are available in both `aura run` and `aura tools`.
+All hooks are optional. Hooks run in the assistant loop, including task conversations. Plugin tools are also available
+through `aura tools`.
 
 | Hook                  | Signature                                                                    | When it fires                                               | Returns                                                                                                                                                                                          |
 | --------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `BeforeChat`          | `func(context.Context, sdk.BeforeChatContext) (sdk.Result, error)`           | Before sending messages to the LLM                          | Inject message, append system prompt (`RequestModification`), or skip the LLM call                                                                                                               |
+| `OnStream`            | `func(context.Context, sdk.StreamContext) (sdk.StreamResult, error)`          | During a pending reply                                      | Continue, retry with a one-off instruction, or stop the turn |
 | `AfterResponse`       | `func(context.Context, sdk.AfterResponseContext) (sdk.Result, error)`        | After receiving the LLM response                            | Skip storing to history, or replace content (`ResponseModification`)                                                                                                                             |
 | `BeforeToolExecution` | `func(context.Context, sdk.BeforeToolContext) (sdk.BeforeToolResult, error)` | Before a tool call executes                                 | Modified args (re-validated against schema), or `Block: true` to prevent execution                                                                                                               |
 | `AfterToolExecution`  | `func(context.Context, sdk.AfterToolContext) (sdk.Result, error)`            | After a tool call completes                                 | Rewrite tool output sent to the LLM via `Result.Output`                                                                                                                                          |
@@ -176,6 +178,15 @@ aura tools Notepad '{"action": "write", "path": "/tmp/file.txt", "content": "hel
 
 ## SDK
 
+`OnStream` receives growing prefixes of the current reasoning or answer block. Aura samples roughly every 128 bytes
+and at block boundaries. Tool arguments are excluded. Conditions and the base context are evaluated once per pending
+reply. A transport reconnect starts a fresh block without increasing `Retries`.
+
+Return an empty `sdk.StreamResult` to continue. The first intervention wins. `Retry` cancels the request and adds its
+instruction to the next attempt only. `Stop` ends the turn with an error and takes precedence over `Retry`. Aura allows
+up to three hook-requested retries per reply. Both actions discard the rejected reply before history or tool dispatch.
+Previously executed tools stay in history. Text already displayed can remain visible in the terminal and logs.
+
 `sdk.Result.Stop` lets `BeforeChat` and `AfterResponse` terminate a turn with an explicit policy failure.
 It is processed before pending model/tool dispatch; it does not imply successful completion or retry a side effect.
 Ordinary hook errors retain their existing diagnostic behaviour—use `Stop` for an intentional policy decision.
@@ -193,6 +204,7 @@ Every hook receives a base `sdk.Context` with runtime state (agent, mode, tokens
 | Context                   | Extra Fields                                                                                  |
 | ------------------------- | --------------------------------------------------------------------------------------------- |
 | `BeforeChatContext`       | _(base context only)_                                                                         |
+| `StreamContext`           | `Text string`, `Thinking bool`, `Retries int`                                                   |
 | `AfterResponseContext`    | `Content string`, `Thinking string`, `Calls []ToolCall`                                       |
 | `BeforeToolContext`       | `ToolName string`, `Arguments map[string]any`                                                 |
 | `AfterToolContext`        | `Tool.Name`, `Tool.Result`, `Tool.Error`, `Tool.Duration`                                     |
@@ -279,7 +291,8 @@ plugins:
         max_failures: 5
 ```
 
-Access via `ctx.PluginConfig["key"].(int)` — YAML integers decode as Go `int`, not `float64`.
+Later layers override individual keys, including explicit zero and false values. A nested value replaces the whole
+value for that key. Access via `ctx.PluginConfig["key"].(int)` — YAML integers decode as Go `int`, not `float64`.
 
 ## Runtime
 
@@ -313,6 +326,7 @@ The repository includes plugin source under `plugins/` (not installed by `aura i
 | `todo-not-finished`       | AfterResponse      | Warns if todos incomplete and no tool calls        |
 | `empty-response`          | AfterResponse      | Handles empty LLM responses                        |
 | `done-reminder`           | AfterResponse      | Reminds LLM to call Done when stopping             |
+| `repetition`              | OnStream           | Retries reasoning stuck in an exact cycle          |
 | `loop-detection`          | AfterToolExecution | Detects repeated identical tool calls              |
 | `failure-circuit-breaker` | AfterToolExecution | Warns after consecutive failures (default 3)       |
 

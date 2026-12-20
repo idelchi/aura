@@ -420,6 +420,11 @@ func (a *Assistant) processInputs(ctx context.Context, inputs []ui.UserInput) er
 			err = ctx.Err()
 		}
 
+		if errors.Is(err, ErrPolicyStopped) {
+			a.builder.FinalizeAssistant()
+
+			return err
+		}
 		if err != nil {
 			outcome, fatalErr := a.handleChatError(ctx, err, state, &parseRetries, &errorRetries)
 			switch outcome {

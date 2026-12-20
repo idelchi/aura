@@ -52,6 +52,7 @@ type Hook struct {
 	panicCount int
 
 	// Exactly one of these is non-nil, matching the timing.
+	onStream         func(context.Context, sdk.StreamContext) (sdk.StreamResult, error)
 	beforeChat       func(context.Context, sdk.BeforeChatContext) (sdk.Result, error)
 	afterResp        func(context.Context, sdk.AfterResponseContext) (sdk.Result, error)
 	beforeTool       func(context.Context, sdk.BeforeToolContext) (sdk.BeforeToolResult, error)
@@ -130,16 +131,14 @@ func (h *Hook) Describe() string {
 	return strings.Join(parts, " ")
 }
 
-// prepareAndDispatch runs the common preamble (once-check, condition, env, SDK context)
-// and dispatches the hook. Returns (result, error, proceed). If proceed is false, the
-// caller should return nil — the hook was skipped (already fired or condition failed).
-func (h *Hook) prepareAndDispatch(ctx context.Context, state *injector.State) (sdk.Result, error, bool) {
+// prepare applies the condition, plugin configuration and task environment.
+func (h *Hook) prepare(ctx context.Context, state *injector.State) (sdk.Context, bool) {
 	if h.once && h.fired.Load() {
-		return sdk.Result{}, nil, false
+		return sdk.Context{}, false
 	}
 
 	if h.cond != "" && !condition.Check(h.cond, state.ConditionState()) {
-		return sdk.Result{}, nil, false
+		return sdk.Context{}, false
 	}
 
 	sdkCtx := BuildSDKContext(state)
@@ -149,6 +148,14 @@ func (h *Hook) prepareAndDispatch(ctx context.Context, state *injector.State) (s
 		sdkCtx.Env = h.environment(task.EnvFromContext(ctx))
 	}
 
+	return sdkCtx, true
+}
+
+func (h *Hook) prepareAndDispatch(ctx context.Context, state *injector.State) (sdk.Result, error, bool) {
+	sdkCtx, ok := h.prepare(ctx, state)
+	if !ok {
+		return sdk.Result{}, nil, false
+	}
 	result, err := DispatchHook(h, ctx, state, sdkCtx)
 
 	return result, err, true
@@ -453,6 +460,32 @@ func (h *Hook) CheckBeforeTool(
 	return item, nil
 }
 
+// WatchStream evaluates conditions and builds the SDK snapshot once per request.
+func (h *Hook) WatchStream(ctx context.Context, state *injector.State) injector.StreamCheck {
+	base, ok := h.prepare(ctx, state)
+	if !ok {
+		return nil
+	}
+	return func(block sdk.StreamContext) (sdk.StreamResult, error) {
+		if h.once && h.fired.Load() {
+			return sdk.StreamResult{}, nil
+		}
+		block.Context = base
+		result, err := safeCall(func() (sdk.StreamResult, error) {
+			return h.onStream(ctx, block)
+		})
+		if err != nil {
+			h.trackPanic(err)
+			return sdk.StreamResult{}, fmt.Errorf("plugin hook %q failed: %w", h.Name(), err)
+		}
+		if result != (sdk.StreamResult{}) {
+			h.fired.Store(true)
+			debug.Log("[plugin] %s interrupted reply after %d bytes", h.Name(), len(block.Text))
+		}
+		return result, nil
+	}
+}
+
 // TransformMessages implements injector.MessageTransformer.
 // It evaluates the hook with the message array and returns the transformed result.
 func (h *Hook) TransformMessages(
@@ -460,23 +493,9 @@ func (h *Hook) TransformMessages(
 	state *injector.State,
 	messages []sdk.Message,
 ) ([]sdk.Message, error) {
-	if h.once && h.fired.Load() {
+	sdkCtx, ok := h.prepare(ctx, state)
+	if !ok || (h.once && !h.fired.CompareAndSwap(false, true)) {
 		return messages, nil
-	}
-
-	if h.cond != "" && !condition.Check(h.cond, state.ConditionState()) {
-		return messages, nil
-	}
-
-	if h.once && !h.fired.CompareAndSwap(false, true) {
-		return messages, nil
-	}
-
-	sdkCtx := BuildSDKContext(state)
-
-	sdkCtx.PluginConfig = h.pluginConfig
-	if h.environment != nil {
-		sdkCtx.Env = h.environment(task.EnvFromContext(ctx))
 	}
 
 	result, err := safeCall(func() ([]sdk.Message, error) {

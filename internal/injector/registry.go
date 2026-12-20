@@ -196,6 +196,7 @@ var timingNames = map[Timing]string{
 	OnAgentSwitch:       "OnAgentSwitch",
 	BeforeCompaction:    "BeforeCompaction",
 	TransformMessages:   "TransformMessages",
+	OnStream:            "OnStream",
 }
 
 // BeforeToolCheckResult holds the aggregated result of all BeforeToolExecution hooks.
@@ -315,6 +316,36 @@ func (t Timing) String() string {
 	}
 
 	return fmt.Sprintf("Timing(%d)", t)
+}
+
+// WatchStream binds enabled observers once per reply. The first intervention wins.
+func (r *Registry) WatchStream(ctx context.Context, snapshot func() *State) StreamCheck {
+	var state *State
+	var checks []StreamCheck
+	for _, inj := range r.injectors[OnStream] {
+		observer, ok := inj.(StreamObserver)
+		if !ok || !inj.Enabled() {
+			continue
+		}
+		if state == nil {
+			state = snapshot()
+		}
+		if check := observer.WatchStream(ctx, state); check != nil {
+			checks = append(checks, check)
+		}
+	}
+	if len(checks) == 0 {
+		return nil
+	}
+	return func(block sdk.StreamContext) (sdk.StreamResult, error) {
+		for _, check := range checks {
+			result, err := check(block)
+			if err != nil || result != (sdk.StreamResult{}) {
+				return result, err
+			}
+		}
+		return sdk.StreamResult{}, nil
+	}
 }
 
 // HasTransformers returns true if any enabled TransformMessages injectors are registered.

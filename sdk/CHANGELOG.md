@@ -2,6 +2,7 @@
 
 ## 0.0.1 (unreleased)
 
+- `OnStream` can inspect an in-progress reasoning or answer block and request a fresh reply or stop the turn.
 - `Context.Env` supplies allowlisted task environment values per invocation. The plugin startup environment stays fixed.
 - Yaegi v2 loads vendored modules directly; the legacy `Symbols` registration map is removed from the SDK.
 - `Result.Stop` requests an explicit policy failure from BeforeChat or AfterResponse, separately from skipping a request or response.

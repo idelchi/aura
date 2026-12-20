@@ -20,14 +20,26 @@ import (
 // selectionAssistant constructs a real configured assistant with a harmless interpreted plugin.
 func selectionAssistant(t *testing.T) *Assistant {
 	t.Helper()
+	return pluginAssistant(t, "../plugins/testdata/selection")
+}
+
+func pluginAssistant(t *testing.T, plugin string) *Assistant {
+	t.Helper()
+	name := filepath.Base(plugin)
 	home := filepath.Join(t.TempDir(), ".aura")
 	if err := os.CopyFS(home, os.DirFS("../../tests/fixtures/base/.aura")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.CopyFS(filepath.Join(home, "plugins/selection"), os.DirFS("../plugins/testdata/selection")); err != nil {
+	// Load the plugin source against the checkout's SDK, independent of any
+	// installed copy or published module version.
+	dir := filepath.Join(home, "plugins", name)
+	if err := os.CopyFS(dir, os.DirFS(plugin)); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.CopyFS(filepath.Join(home, "plugins/selection/vendor/github.com/idelchi/aura/sdk"), os.DirFS("../../sdk")); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/"+name+"\n\ngo 1.27\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(filepath.Join(dir, "vendor/github.com/idelchi/aura/sdk"), os.DirFS("../../sdk")); err != nil {
 		t.Fatal(err)
 	}
 	files := map[string]string{

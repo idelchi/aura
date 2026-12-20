@@ -143,12 +143,17 @@ plugins:
   include: []                    # only load these plugins (empty = all)
   exclude:
     - experimental-*             # skip plugins matching this pattern
-  config:                        # plugin config values (3-layer merge: plugin.yaml > global > local)
+  config:                        # plugin config values (merged in order: plugin.yaml, global, local)
     global:                      # key-value pairs sent to ALL plugins
       log_level: info
     local:                       # per-plugin overrides keyed by plugin name
       failure-circuit-breaker:
         max_failures: 5
+      repetition:
+        repetitions: 8           # consecutive exact copies
+        min_bytes: 320           # minimum length of the repeated span
+        retries: 1               # stop immediately at zero
+        content: false           # also check answers when true
       todo-reminder:
         interval: 10             # remind every 10 iterations instead of default 20
       session-stats:

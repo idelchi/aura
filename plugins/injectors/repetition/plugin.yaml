@@ -1,0 +1,6 @@
+description: Interrupt repeated reasoning and request a fresh reply.
+config:
+  repetitions: 8
+  min_bytes: 320
+  retries: 1
+  content: false

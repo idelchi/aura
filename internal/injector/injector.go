@@ -32,11 +32,14 @@ const (
 	BeforeCompaction
 	// TransformMessages runs inside chat() to transform the message array before the LLM call.
 	TransformMessages
+	// OnStream inspects the current response before it enters history.
+	OnStream
 )
 
 // AllTimings is the canonical ordered list of every Timing value.
 var AllTimings = []Timing{
 	BeforeChat,
+	OnStream,
 	AfterResponse,
 	BeforeToolExecution,
 	AfterToolExecution,
@@ -169,6 +172,14 @@ type BeforeToolChecker interface {
 		toolName string,
 		args map[string]any,
 	) (*BeforeToolCheckItem, error)
+}
+
+// StreamCheck is bound to a single chat request.
+type StreamCheck func(sdk.StreamContext) (sdk.StreamResult, error)
+
+// StreamObserver prepares a check once, outside the provider's token loop.
+type StreamObserver interface {
+	WatchStream(context.Context, *State) StreamCheck
 }
 
 // MessageTransformer is implemented by injectors that support TransformMessages timing.

@@ -126,17 +126,23 @@ retry hints. Tools execute after Chat succeeds, outside this retry boundary. Non
 
 ## Injector System
 
-**9 timings** — `BeforeChat`, `AfterResponse`, `BeforeToolExecution`, `AfterToolExecution`, `OnError`, `BeforeCompaction`, `AfterCompaction`, `OnAgentSwitch`, `TransformMessages`.
+Keep reusable operations in the assistant and put configurable decisions in injectors. For example, `OnStream`
+exposes a pending reply and supports retry or stop. The bundled `repetition` injector decides what counts as a loop,
+which parts of a reply to inspect and what to tell the model on retry.
+
+**Timings** — `BeforeChat`, `OnStream`, `AfterResponse`, `BeforeToolExecution`, `AfterToolExecution`, `OnError`, `BeforeCompaction`, `AfterCompaction`, `OnAgentSwitch`, `TransformMessages`.
 
 **Type system** — base `Injection` struct (7 universal fields) + 5 typed structs that embed it, each carrying one timing-specific modification field. Invalid combinations (e.g., `Output` on a BeforeChat injection) are prevented at the type level. A `HasBase` interface + `Bases[T]()` generic bridges typed slices to `[]Injection` for functions that only need base fields (e.g., `injectMessages`).
 
-**Registry** (`internal/injector/`) — grouped by timing. A generic `runCheckers[C, R]` helper powers 5 typed `RunXxx()` one-liners (`RunBeforeChat`, `RunAfterResponse`, `RunAfterTool`, `RunOnError`, `RunBeforeCompaction`) that return typed slices. `castTo[C]` handles the type assertion. Generic `Run()` returns `[]Injection` for AfterCompaction and OnAgentSwitch. Two specialized methods with different signatures: `RunBeforeTool` (argument chaining) and `RunTransformMessages` (message pipeline).
+**Registry** (`internal/injector/`) — grouped by timing. A generic `runCheckers[C, R]` helper powers 5 typed `RunXxx()` one-liners (`RunBeforeChat`, `RunAfterResponse`, `RunAfterTool`, `RunOnError`, `RunBeforeCompaction`) that return typed slices. `castTo[C]` handles the type assertion. Generic `Run()` returns `[]Injection` for AfterCompaction and OnAgentSwitch. Specialized methods handle tool arguments (`RunBeforeTool`), request messages (`RunTransformMessages`) and pending replies (`WatchStream`).
 
 **Checker interfaces** — each typed timing has a checker interface (`BeforeChatChecker`, `AfterResponseChecker`, etc.) that `Hook` implements. The `runCheckers` helper type-asserts to these interfaces via `castTo`, so only hooks with the correct timing are dispatched.
 
 **Plugin dispatch** (`internal/plugins/dispatch.go`) — `timingRegistry` maps each timing to `assign` + `dispatch` functions. Plugin hooks are Go functions loaded via Yaegi. Each timing has a corresponding SDK context type (e.g., `sdk.BeforeToolContext`) passed to the plugin function.
 
-**Hook struct** (`internal/plugins/hook.go`) — one function field per timing. `Check()` only handles generic timings (AfterCompaction, OnAgentSwitch). All other timings use typed `CheckXxx()` methods called by the registry's typed `RunXxx()`. Common preamble (once-check, condition, env, dispatch) is shared via `prepareAndDispatch`.
+**Hook struct** (`internal/plugins/hook.go`) stores one function per timing. Typed hooks share condition checks, config
+and environment preparation. `WatchStream` binds observers once per pending reply. The assistant owns cancellation,
+retry and history, leaving decisions about when to intervene to the plugin.
 
 ## Message Types
 

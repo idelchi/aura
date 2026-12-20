@@ -212,6 +212,7 @@ Injectors are plugins that fire at specific points in the assistant loop and inj
 | `todo-not-finished`       | AfterResponse      | Warns if todos incomplete and no tool calls                                             |
 | `empty-response`          | AfterResponse      | Handles empty LLM responses                                                             |
 | `done-reminder`           | AfterResponse      | Reminds LLM to call Done tool when stopping                                             |
+| `repetition`              | OnStream           | Discards looping reasoning and requests a fresh reply                                   |
 | `loop-detection`          | AfterToolExecution | Detects repeated identical tool calls                                                   |
 | `failure-circuit-breaker` | AfterToolExecution | Warns after consecutive failures (default 3)                                            |
 
@@ -219,8 +220,9 @@ Example injectors ship under `.aura/plugins/injectors/` and are not installed by
 
 ### Conditions
 
-Injectors use a `condition` expression in `plugin.yaml` evaluated before every hook call. The condition syntax is identical to `/assert` — see [/assert](#assert--conditional-actions). Set `once: true` to fire only on the first match.
+Injectors evaluate the `condition` in `plugin.yaml` before each hook call. For `OnStream` it runs once per pending reply. The condition syntax is identical to `/assert` — see [/assert](#assert--conditional-actions). Set `once: true` to fire only on the first match.
 
 ### Custom Injectors
 
-To write a custom injector, add a Go plugin under `.aura/plugins/` implementing one of the nine hook timing points (`BeforeChat`, `AfterResponse`, `BeforeToolExecution`, `AfterToolExecution`, `OnError`, `BeforeCompaction`, `AfterCompaction`, `OnAgentSwitch`, `TransformMessages`). See [Plugins]({{ site.baseurl }}/features/plugins) for the full authoring guide.
+Implement a hook in a Go plugin under `.aura/plugins/`. See [Plugins]({{ site.baseurl }}/features/plugins) for the
+available timings, SDK types and examples.

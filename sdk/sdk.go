@@ -227,6 +227,21 @@ type BeforeChatContext struct {
 	Context
 }
 
+// StreamContext is a snapshot of a single, still uncommitted reply.
+type StreamContext struct {
+	Context
+	Text     string // Current contiguous block so far. Resets when switching between reasoning and answer.
+	Thinking bool   // Whether Text is reasoning.
+	Retries  int    // Previous plugin-requested restarts of this reply.
+}
+
+// StreamResult controls the pending reply. The zero value continues streaming.
+// Stop takes precedence. Neither action commits partial text, reasoning or tools.
+type StreamResult struct {
+	Retry string // Discard this attempt and request a fresh reply with this one-off instruction.
+	Stop  string // Discard this attempt and end the turn with this error.
+}
+
 // AfterResponseContext is passed to AfterResponse hooks.
 type AfterResponseContext struct {
 	Context

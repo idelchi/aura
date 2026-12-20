@@ -15,6 +15,8 @@ func registerSDK() {
 		"Result":                  reflect.TypeFor[sdk.Result](),
 		"ToolCall":                reflect.TypeFor[sdk.ToolCall](),
 		"Context":                 reflect.TypeFor[sdk.Context](),
+		"StreamContext":           reflect.TypeFor[sdk.StreamContext](),
+		"StreamResult":            reflect.TypeFor[sdk.StreamResult](),
 		"BeforeChatContext":       reflect.TypeFor[sdk.BeforeChatContext](),
 		"AfterResponseContext":    reflect.TypeFor[sdk.AfterResponseContext](),
 		"BeforeToolContext":       reflect.TypeFor[sdk.BeforeToolContext](),

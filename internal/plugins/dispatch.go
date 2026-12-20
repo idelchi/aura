@@ -45,6 +45,22 @@ var timingRegistry = []timingEntry{
 		},
 	},
 	{
+		Name:      "OnStream",
+		Timing:    injector.OnStream,
+		signature: reflect.TypeFor[func(context.Context, sdk.StreamContext) (sdk.StreamResult, error)](),
+		assign: func(h *Hook, iface any) error {
+			fn, ok := iface.(func(context.Context, sdk.StreamContext) (sdk.StreamResult, error))
+			if !ok {
+				return fmt.Errorf("OnStream has wrong signature %T, expected func(context.Context, sdk.StreamContext) (sdk.StreamResult, error)", iface)
+			}
+			h.onStream = fn
+			return nil
+		},
+		dispatch: func(_ *Hook, _ context.Context, _ *injector.State, _ sdk.Context) (sdk.Result, error) {
+			return sdk.Result{}, nil // bound once via WatchStream
+		},
+	},
+	{
 		Name:      "AfterResponse",
 		Timing:    injector.AfterResponse,
 		signature: reflect.TypeFor[func(context.Context, sdk.AfterResponseContext) (sdk.Result, error)](),
