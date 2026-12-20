@@ -213,7 +213,7 @@ Injectors are plugins that fire at specific points in the assistant loop and inj
 | `empty-response`          | AfterResponse      | Handles empty LLM responses                                                             |
 | `done-reminder`           | AfterResponse      | Reminds LLM to call Done tool when stopping                                             |
 | `loop-detection`          | AfterToolExecution | Detects repeated identical tool calls                                                   |
-| `failure-circuit-breaker` | AfterToolExecution | Stops after 3+ consecutive different tool failures                                      |
+| `failure-circuit-breaker` | AfterToolExecution | Warns after consecutive failures (default 3)                                            |
 
 Example injectors ship under `.aura/plugins/injectors/` and are not installed by `aura init`. Copy them to your own `.aura/plugins/` directory to activate them.
 

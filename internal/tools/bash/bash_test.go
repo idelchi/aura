@@ -2,6 +2,7 @@ package bash_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -100,18 +101,23 @@ func TestExecuteStderr(t *testing.T) {
 func TestExecuteTimeout(t *testing.T) {
 	t.Parallel()
 
-	tool := bash.New(config.ToolBash{})
-
-	out, err := tool.Execute(context.Background(), map[string]any{
-		"command":    "sleep 60",
-		"timeout_ms": int64(100),
-	})
-	if err != nil {
-		t.Fatalf("Execute() error = %v, want nil (timeout is not an error return)", err)
-	}
-
-	if !strings.Contains(out, "TIMEOUT") {
-		t.Errorf("output = %q, want it to contain %q", out, "TIMEOUT")
+	for _, shell := range []string{"embedded", "bash"} {
+		t.Run(shell, func(t *testing.T) {
+			if _, err := exec.LookPath("bash"); shell == "bash" && (err != nil || runtime.GOOS == "windows") {
+				t.Skip("requires a Unix Bash installation")
+			}
+			tool := bash.New(config.ToolBash{Shell: shell})
+			out, err := tool.Execute(t.Context(), map[string]any{
+				"command":    "echo before; sleep 10",
+				"timeout_ms": int64(250),
+			})
+			if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "250ms") {
+				t.Fatalf("timeout error = %v", err)
+			}
+			if strings.TrimSpace(out) != "before" {
+				t.Fatalf("partial output = %q", out)
+			}
+		})
 	}
 }
 

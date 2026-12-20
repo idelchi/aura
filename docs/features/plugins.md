@@ -314,7 +314,7 @@ The repository includes plugin source under `plugins/` (not installed by `aura i
 | `empty-response`          | AfterResponse      | Handles empty LLM responses                        |
 | `done-reminder`           | AfterResponse      | Reminds LLM to call Done when stopping             |
 | `loop-detection`          | AfterToolExecution | Detects repeated identical tool calls              |
-| `failure-circuit-breaker` | AfterToolExecution | Stops after 3+ consecutive different tool failures |
+| `failure-circuit-breaker` | AfterToolExecution | Warns after consecutive failures (default 3)       |
 
 **Diagnostics:**
 

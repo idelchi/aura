@@ -1,3 +1,3 @@
-description: "Detects consecutive different tool call failures"
+description: "Warns after consecutive tool failures"
 config:
   max_failures: 3

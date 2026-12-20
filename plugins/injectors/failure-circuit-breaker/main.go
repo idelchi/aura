@@ -28,7 +28,7 @@ func AfterToolExecution(_ context.Context, ctx sdk.AfterToolContext) (sdk.Result
 
 	return sdk.Result{
 		Message: heredoc.Docf(`
-			You have failed %d consecutive tool calls with different errors.
+			The last %d tool calls failed.
 			This suggests your current approach is fundamentally wrong.
 
 			STOP and reconsider:

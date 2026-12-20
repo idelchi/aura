@@ -352,7 +352,7 @@ func (r *Runner) executeToolCall(ctx context.Context, builder *conversation.Buil
 			return
 		}
 
-		builder.AddToolResult(ctx, tc.Name, tc.ID, (call.Result{Err: execErr}).String(), 0)
+		r.addToolResult(ctx, builder, tc, call.Result{Output: output, Err: execErr}, nil)
 
 		result.ToolCalls++
 
@@ -409,18 +409,21 @@ func (r *Runner) executeToolCall(ctx context.Context, builder *conversation.Buil
 		}
 	}
 
-	// 6. Admit output independently of the execution outcome.
-	outcome := call.Result{Output: output}
-	if r.ResultGuard != nil {
-		if guardErr := r.ResultGuard(ctx, tc.Name, output, images.EstimateTokens()); guardErr != nil {
+	r.addToolResult(ctx, builder, tc, call.Result{Output: output}, images)
+
+	result.ToolCalls++
+
+	result.Tools[tc.Name]++
+}
+
+// Admit complete and partial output independently of the execution outcome.
+func (r *Runner) addToolResult(ctx context.Context, builder *conversation.Builder, tc call.Call, outcome call.Result, images message.Images) {
+	if r.ResultGuard != nil && (outcome.Err == nil || outcome.Output != "") {
+		if guardErr := r.ResultGuard(ctx, tc.Name, outcome.Output, images.EstimateTokens()); guardErr != nil {
 			images = nil
 			outcome.Omission = guardErr.Error()
 		}
 	}
 
 	builder.AddToolResult(ctx, tc.Name, tc.ID, outcome.String(), 0, images...)
-
-	result.ToolCalls++
-
-	result.Tools[tc.Name]++
 }

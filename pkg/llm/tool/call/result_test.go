@@ -21,3 +21,14 @@ func TestResultDistinguishesExecutionFromAdmission(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestPartialOutputAdmission(t *testing.T) {
+	r := Result{Output: "progress", Err: errors.New("timed out")}
+	if got := r.String(); !strings.Contains(got, "timed out") || !strings.Contains(got, "progress") {
+		t.Fatal(got)
+	}
+	r.Omission = "budget exhausted"
+	if got := r.String(); !strings.Contains(got, "timed out") || !strings.Contains(got, r.Omission) || strings.Contains(got, "progress") {
+		t.Fatal(got)
+	}
+}

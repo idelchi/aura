@@ -5,7 +5,9 @@ import (
 	"testing"
 
 	"github.com/idelchi/aura/internal/agent"
+	"github.com/idelchi/aura/internal/calllimit"
 	"github.com/idelchi/aura/internal/config"
+	"github.com/idelchi/aura/internal/tools/batch"
 	"github.com/idelchi/aura/pkg/llm/tool/call"
 	"github.com/idelchi/aura/pkg/tokens"
 )
@@ -60,4 +62,31 @@ func TestRejectedOutputRetainsExecutionStatus(t *testing.T) {
 		}
 	}
 	t.Fatal("missing execution receipt")
+}
+
+func TestShellTimeoutAccounting(t *testing.T) {
+	a := selectionAssistant(t)
+	a.toggles.auto = true
+	a.cfg.Features.ToolExecution.CallLimits = calllimit.Rules{"Bash": {Max: 1, Count: "success"}}
+	args := map[string]any{"command": "echo before; sleep 10", "timeout_ms": 250}
+	a.executeTools(t.Context(), []call.Call{{ID: "timeout", Name: "Bash", Arguments: args}})
+	history := a.InjectorState().ToolHistory
+	if len(history) != 1 || !strings.Contains(history[0].Error, "timed out") ||
+		!strings.Contains(history[0].Result, "before") || a.session.stats.Tools.Errors != 1 {
+		t.Fatalf("timeout not recorded as an error with partial output: %+v", history)
+	}
+
+	b := batch.New()
+	b.Run, b.IsParallel = a.ExecuteSubTool, a.IsToolParallel
+	out, err := b.Execute(t.Context(), map[string]any{"calls": []batch.SubCall{
+		{Name: "Bash", Arguments: args},
+		{Name: "Bash", Arguments: map[string]any{"command": "exit 124"}},
+	}})
+	if err != nil || !strings.Contains(out, "1/2 successful") || !strings.Contains(out, "before") ||
+		!strings.Contains(out, "timed out") || !strings.Contains(out, "EXIT CODE: 124") {
+		t.Fatalf("batch: %q %v", out, err)
+	}
+	if got := a.session.callLimits.Snapshot()["Bash"]; got != (calllimit.Usage{Attempts: 3, Successes: 1}) {
+		t.Fatalf("Bash usage = %+v", got)
+	}
 }

@@ -514,6 +514,9 @@ kill "$(cat /tmp/server.pid)"
 The caller owns the process. Aura applies the tool timeout to the foreground command and does not track detached jobs.
 The same sandbox restrictions apply to both shells.
 
+A completed command with a nonzero exit status reports its exit code and counts as an executed tool call. A timeout
+counts as a failed call for statistics, injectors and call limits. Partial output remains subject to the usual limits.
+
 ## Output Truncation
 
 Bash output is truncated in two stages:

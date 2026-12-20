@@ -12,6 +12,7 @@ import (
 
 	"github.com/idelchi/aura/pkg/llm/message"
 	"github.com/idelchi/aura/pkg/llm/tool"
+	"github.com/idelchi/aura/pkg/llm/tool/call"
 	"github.com/idelchi/aura/pkg/truncate"
 )
 
@@ -105,9 +106,8 @@ func (t *Tool) Parallel() bool { return false }
 
 // subResult holds the outcome of a single sub-call.
 type subResult struct {
-	Name   string
-	Output string
-	Error  string
+	Name string
+	call.Result
 	Images message.Images
 }
 
@@ -134,7 +134,8 @@ func (t *Tool) Execute(ctx context.Context, params map[string]any) (string, erro
 	// Pre-fill disallowed tool results.
 	for i, call := range input.Calls {
 		if disallowed[call.Name] {
-			results[i] = subResult{Name: call.Name, Error: fmt.Sprintf("tool %q cannot be batched", call.Name)}
+			results[i].Name = call.Name
+			results[i].Err = fmt.Errorf("tool %q cannot be batched", call.Name)
 		}
 	}
 
@@ -150,12 +151,7 @@ func (t *Tool) Execute(ctx context.Context, params map[string]any) (string, erro
 			out.Images = &r.Images
 			child = tool.WithImageOutput(ctx, out)
 		}
-		output, err := t.Run(child, call.Name, call.Arguments)
-		if err != nil {
-			r.Error = err.Error()
-			return
-		}
-		r.Output = output
+		r.Output, r.Err = t.Run(child, call.Name, call.Arguments)
 	}
 
 	var wg sync.WaitGroup
@@ -171,7 +167,7 @@ func (t *Tool) Execute(ctx context.Context, params map[string]any) (string, erro
 			run(i)
 		}
 		// Order matches the textual sections, regardless of completion order.
-		if images != nil && results[i].Error == "" {
+		if images != nil && results[i].Err == nil {
 			*images = append(*images, results[i].Images...)
 		}
 	}
@@ -187,7 +183,7 @@ func formatResults(calls []SubCall, results []subResult) string {
 	failed := 0
 
 	for _, r := range results {
-		if r.Error != "" {
+		if r.Err != nil {
 			failed++
 		} else {
 			success++
@@ -209,13 +205,7 @@ func formatResults(calls []SubCall, results []subResult) string {
 			fmt.Fprintf(&b, " (%s)", key)
 		}
 
-		b.WriteString("\n")
-
-		if r.Error != "" {
-			fmt.Fprintf(&b, "Error: %s\n\n", r.Error)
-		} else {
-			fmt.Fprintf(&b, "%s\n\n", r.Output)
-		}
+		fmt.Fprintf(&b, "\n%s\n\n", r.Result.String())
 	}
 
 	return b.String()

@@ -163,7 +163,7 @@ func New(cfg config.ToolBash) *Tool {
 
 					Keep ordinary commands short and focused; avoid arbitrary sleeps.
 					Known builds or test suites may need a longer timeout_ms; allow realistic headroom for their expected runtime.
-					Preserve the command's exit status when filtering output, and check for timeout markers.
+					Preserve the command's exit status when filtering output. A timeout can leave partial output.
 					A successful tool call does not by itself mean the command succeeded.
 
 					Output limits apply separately to bytes per stream and displayed lines.
@@ -285,6 +285,9 @@ func (t *Tool) Execute(ctx context.Context, args map[string]any) (string, error)
 		Stdout: stdoutWriter, Stderr: stderrWriter,
 	})
 
+	// Capture cancellation before flushing output, even if the shell handled SIGTERM and exited cleanly.
+	runErr := execCtx.Err()
+
 	// Flush any remaining streaming output.
 	if sw, ok := stdoutWriter.(*StreamingWriter); ok {
 		sw.Flush()
@@ -310,15 +313,15 @@ func (t *Tool) Execute(ctx context.Context, args map[string]any) (string, error)
 		output += fmt.Sprintf("\n[output capped at %d byte limit — full output not available]", maxBytes)
 	}
 
-	// Handle errors
-	if err != nil {
-		// timeout
-		if execCtx.Err() == context.DeadlineExceeded {
-			output += fmt.Sprintf("\nEXIT CODE: TIMEOUT after %v", timeout)
-
-			return t.truncateOutput(output, t.Truncation), nil
+	if runErr != nil {
+		if ctx.Err() == nil {
+			runErr = fmt.Errorf("command timed out after %v: %w", timeout, runErr)
 		}
 
+		return t.truncateOutput(output, t.Truncation), runErr
+	}
+
+	if err != nil {
 		// command exited with a non-zero code (normal situation)
 		if exitStatus, ok := errors.AsType[interp.ExitStatus](err); ok {
 			output += fmt.Sprintf("\nEXIT CODE: %d", uint8(exitStatus))

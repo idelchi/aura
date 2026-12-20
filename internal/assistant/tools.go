@@ -396,20 +396,7 @@ func (a *Assistant) executeTools(ctx context.Context, toolCalls []call.Call) {
 			continue
 		}
 
-		var result string
-
-		var (
-			toolErr     string
-			postHookMsg string
-		)
-
-		var (
-			needsCommit bool
-			commitErr   error
-		)
-
-		var est int
-
+		var toolErr, postHookMsg string
 		output := res.output
 
 		if res.err != nil {
@@ -417,10 +404,7 @@ func (a *Assistant) executeTools(ctx context.Context, toolCalls []call.Call) {
 			debug.Log("[tool] %s failed in %v: %v", tc.Name, res.duration, res.err)
 			a.session.stats.RecordToolError(tc.Name)
 
-			result = (call.Result{Err: res.err}).String()
 			toolErr = res.err.Error()
-			commitErr = res.err
-			needsCommit = true
 		} else {
 			debug.Log("[tool] %s ok in %v result_len=%d", tc.Name, res.duration, len(output))
 			a.session.stats.RecordToolCall(tc.Name)
@@ -476,22 +460,15 @@ func (a *Assistant) executeTools(ctx context.Context, toolCalls []call.Call) {
 					output += "\n\n[LSP diagnostics]:\n" + strings.Join(diagParts, "\n")
 				}
 			}
+		}
 
-			// Guard: reject oversized results before they enter conversation history.
-			if estVal, rejected, msg := a.CheckResult(ctx, output, res.images); rejected {
-				debug.Log("[tool] %s result rejected: too large (%d tokens)", tc.Name, estVal)
-
-				// Execution already succeeded. Losing its output must not tell the
-				// model that the operation failed (and encourage repeating a mutation).
-				result = (call.Result{Output: output, Omission: msg}).String()
-
-				a.builder.CompleteToolCall(ctx, tc.ID, result, nil)
-				a.builder.AddToolResult(ctx, tc.Name, tc.ID, result, 0)
-			} else {
-				result = output
-				est = estVal
-				needsCommit = true
-			}
+		// Apply the same budget to complete and partial output. Omission never changes execution status.
+		est, rejected, omission := a.CheckResult(ctx, output, res.images)
+		result := (call.Result{Output: output, Err: res.err, Omission: omission}).String()
+		if rejected {
+			debug.Log("[tool] %s result rejected: too large (%d tokens)", tc.Name, est)
+			a.builder.CompleteToolCall(ctx, tc.ID, result, res.err)
+			a.builder.AddToolResult(ctx, tc.Name, tc.ID, result, 0)
 		}
 
 		// Track for injector state and run AfterToolExecution injectors.
@@ -501,7 +478,7 @@ func (a *Assistant) executeTools(ctx context.Context, toolCalls []call.Call) {
 		injections := a.tools.injectors.RunAfterTool(ctx, state)
 
 		// Apply Output modification from AfterToolExecution hooks.
-		if needsCommit {
+		if !rejected {
 			for _, inj := range injections {
 				if inj.Output != nil {
 					debug.Log("[tool] %s output modified by plugin %s (old_len=%d new_len=%d)",
@@ -523,7 +500,7 @@ func (a *Assistant) executeTools(ctx context.Context, toolCalls []call.Call) {
 				est = a.estimator.Estimate(ctx, result) + res.images.EstimateTokens()
 			}
 
-			a.builder.CompleteToolCall(ctx, tc.ID, result, commitErr)
+			a.builder.CompleteToolCall(ctx, tc.ID, result, res.err)
 			a.builder.AddToolResult(ctx, tc.Name, tc.ID, result, est, res.images...)
 		}
 
@@ -732,7 +709,7 @@ func (a *Assistant) executeSandboxed(ctx context.Context, toolName string, args 
 			return "", &tools.SetupError{Err: errors.New(tr.Error)}
 		}
 
-		return "", errors.New(tr.Error)
+		return tr.Stdout, errors.New(tr.Error)
 	}
 
 	return tr.Stdout, nil
@@ -1108,7 +1085,7 @@ func (a *Assistant) ExecuteSubTool(ctx context.Context, toolName string, args ma
 	output, err := a.executeTool(execCtx, t, args)
 
 	if err != nil {
-		return "", err
+		return output, err
 	}
 
 	// Post hook — panic recovery.
