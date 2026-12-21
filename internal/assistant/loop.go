@@ -437,7 +437,7 @@ func (a *Assistant) processInputs(ctx context.Context, inputs []ui.UserInput, op
 
 			previous := a.agent.Name
 			if opts.backup == "" || strings.EqualFold(previous, opts.backup) {
-				a.loop.response = TurnResponse{Agent: previous, Exhausted: true}
+				a.recordResponse(TurnResponse{Agent: previous, Exhausted: true})
 				a.send(ui.CommandResult{Level: ui.LevelWarn, Message: fmt.Sprintf("Skipping optional reply from %s after stream retries ran out", previous)})
 				return nil
 			}
@@ -568,7 +568,7 @@ func (a *Assistant) processInputs(ctx context.Context, inputs []ui.UserInput, op
 			}
 
 			if !skipResponse {
-				a.loop.response = TurnResponse{Agent: a.agent.Name, Content: response.Content}
+				a.recordResponse(TurnResponse{Agent: a.agent.Name, Content: response.Content})
 			}
 			a.finalizeTurn()
 

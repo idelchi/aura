@@ -149,6 +149,7 @@ Runtime variables:
 | `.Date`      | All          | Trigger time (filesystem-friendly) |
 | `.Response.Content` | Runtime | Final text of the most recent model turn |
 | `.Response.Agent` | Runtime | Last agent to attempt the response |
+| `.Response.Tools` | Runtime | Successful calls by tool name during the most recent turn |
 | `.Response.Exhausted` | Runtime | An optional prompt exhausted stream recovery without an answer |
 | `.Item`      | Foreach only | Current line content               |
 | `.Index`     | Foreach only | Zero-based iteration index         |
@@ -237,6 +238,11 @@ reasoning settings. Task-wide tool filters still apply across sessions.
 clears when the next model turn, task, loop item or retry begins. It excludes reasoning, intermediate tool calls and
 the resumed session's previous answers. Prefix interpolated text with your own instructions to keep the answer from
 becoming a command. Use `shellQuote` for shell arguments.
+
+Use `$[[ if not (index .Response.Tools "Read") ]]...$[[ end ]]` to ask for a missing check. A missing count is zero.
+Counts use the target name for deferred calls and count a top-level batch as `Batch`. They include completed work
+before a recovery handoff. They exclude arguments and results. A successful shell call alone cannot establish what
+was tested.
 
 A task prompt can start with `/optional [agent]` on its own line. If a stream injector exhausts its retries, the
 named agent takes over the pending reply in the same conversation and mode. Completed tools stay in history.

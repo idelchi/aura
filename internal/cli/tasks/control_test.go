@@ -30,8 +30,9 @@ func TestTaskHandoff(t *testing.T) {
 	}
 	write("config/features/quiet.yaml", "title:\n  disabled: true\nsnapshot:\n  disabled: true\n")
 	for agent, steps := range map[string]string{
-		"worker":   `{"content":"ready"},{"content":"fixed"}`,
-		"reviewer": `{"content":"REVISE"},{"content":"PASS"}`,
+		"worker": `{"content":"ready"},{"content":"fixed"}`,
+		"reviewer": `{"calls":[{"name":"Ls","args":{"path":"."}},{"name":"Read","args":{"path":"missing.txt"}}]},
+		             {"content":"REVISE"},{"content":"PASS"}`,
 	} {
 		write(agent+".json", `{"models":[{"name":"script","context":32768}],"steps":[`+steps+`]}`)
 		write("config/providers/"+agent+".yaml", fmt.Sprintf("%s:\n  type: script\n  script: %s/%s.json\n", agent, filepath.ToSlash(home), agent))
@@ -55,16 +56,17 @@ func TestTaskHandoff(t *testing.T) {
 		Name: "review", Agent: "reviewer", Session: "review",
 		ForEach: &task.ForEach{Shell: "printf '1\\n2\\n3\\n4\\n'", Retries: 1},
 		Commands: []string{
-			`{{ if .Response.Content }}{{ fail "stale response" }}{{ end }}`,
+			`{{ if or .Response.Content .Response.Tools }}{{ fail "stale response" }}{{ end }}`,
 			`{{ if eq .Item "1" }}/continue{{ end }}`,
 			`{{ if ne .Item "2" }}/resume review{{ end }}`,
 			"Review.",
 			`{{ if eq .Response.Content "PASS" }}/break{{ end }}`,
 			"/resume work",
+			`{{ if or (ne (index .Response.Tools "Ls") 1) (index .Response.Tools "Read") }}{{ fail "wrong tool counts" }}{{ end }}`,
 			"Feedback from {{ .Response.Agent }}: {{ .Response.Content }}",
 		},
-		Finally: []string{`{{ if ne .Response.Content "PASS" }}{{ fail "lost final answer" }}{{ end }}`},
-		Post:    []string{`{{ if or (ne .Result.Completed 3) (ne .Result.Unprocessed 1) (ne (index .Result.Items 1).Metrics.Iterations 2) }}{{ fail .Result.Summary }}{{ end }}`},
+		Finally: []string{`{{ if or (ne .Response.Content "PASS") .Response.Tools }}{{ fail "wrong final response" }}{{ end }}`},
+		Post:    []string{`{{ if or (ne .Result.Completed 3) (ne .Result.Unprocessed 1) (ne (index .Result.Items 1).Metrics.Iterations 3) }}{{ fail .Result.Summary }}{{ end }}`},
 	})
 	store := session.NewStore(filepath.Join(home, "sessions"))
 	for id, agent := range map[string]string{"work": "worker", "review": "reviewer"} {
@@ -72,7 +74,7 @@ func TestTaskHandoff(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if saved.Meta.Agent != agent || len(saved.Messages) != 5 {
+		if saved.Meta.Agent != agent || len(saved.Messages) != map[string]int{"work": 5, "review": 8}[id] {
 			t.Fatalf("%s: %s, %d messages", id, saved.Meta.Agent, len(saved.Messages))
 		}
 		if id == "work" && saved.Messages[3].Content != "Feedback from reviewer: REVISE" {

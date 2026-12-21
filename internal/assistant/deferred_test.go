@@ -78,6 +78,9 @@ func TestDeferredToolPrefix(t *testing.T) {
 	if err := a.ProcessInput(t.Context(), "inspect"); err != nil {
 		t.Fatal(err)
 	}
+	if tools := a.LastResponse().Tools; len(tools) != 3 || tools["LoadTools"] != 2 || tools["SelectionProbe"] != 1 || tools["Bash"] != 1 {
+		t.Fatalf("expected counts by resolved tool name, got %v", tools)
+	}
 	if n != 5 || a.session.callLimits.Snapshot()["SelectionProbe"].Attempts != 1 || !slices.Equal(a.LoadedTools(), []string{"Bash", "SelectionProbe"}) {
 		t.Fatalf("requests %d, usage %v, loaded %v", n, a.session.callLimits.Snapshot(), a.LoadedTools())
 	}

@@ -185,11 +185,22 @@ func (a *Assistant) SetReadBeforePolicy(p tool.ReadBeforePolicy) error {
 	return a.rebuildState()
 }
 
-// TurnResponse is the accepted final text, independent of session history and compaction.
+// TurnResponse records the outcome of one prompt, independent of session history and compaction.
 type TurnResponse struct {
 	Agent     string
 	Content   string
-	Exhausted bool // An optional prompt ran out of recovery attempts without an answer.
+	Tools     map[string]int // Successful calls by tool name in this turn.
+	Exhausted bool           // An optional prompt ran out of recovery attempts without an answer.
+}
+
+func (a *Assistant) recordResponse(response TurnResponse) {
+	response.Tools = make(map[string]int)
+	for _, call := range a.loop.toolHistory {
+		if call.Error == "" {
+			response.Tools[call.Name]++
+		}
+	}
+	a.loop.response = response
 }
 
 // LastResponse survives non-inference commands, including a switch to another conversation.
