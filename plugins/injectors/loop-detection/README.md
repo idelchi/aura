@@ -1,13 +1,21 @@
 # loop-detection
 
-Injector plugin. Fires after each tool call. If the last two tool calls have the same name and identical arguments, warns the LLM that it's looping and should try a different approach.
+The advisory warns when consecutive calls have identical names, arguments, results and errors. A changing result
+counts as progress. A repeated acknowledgement can still reflect a successful action, so the warning asks the agent
+to check the state.
 
-`window` sets the number of consecutive identical calls (minimum 2).
-`disable_tool: true` additionally disables that tool for the current turn after repeated **successful** calls.
-Execution failures do not trigger disabling. Requests with changed arguments (such as a smaller tail after an
-oversized result) do not count as identical; repeating the same oversized request can trigger disabling.
-Default behavior remains advisory. Configure this under `features.plugins.config.local.loop-detection` for agents/tasks
-where repeating a successful read is not useful; do not enable it for intentional polling workflows.
+`window` sets the default number of consecutive calls (default and minimum 2). Set `windows` under
+`features.plugins.config.local.loop-detection` to override it by exact tool name.
+
+```yaml
+window: 2
+windows:
+  advance: 4
+```
+
+`disable_tool: true` enforces a stricter retrieval policy. It disables the tool for this turn after the configured
+number of successful calls with identical arguments, even if the result changed. This suits repeated log retrieval.
+Failures never disable the tool. Avoid this option for polling and interactive controls.
 
 `unavailable_limit: 2` opts into stopping after two consecutive failed calls to tools that are no longer available
 in this turn (including exhausted call budgets). Normal failures of still-available tools remain retryable.

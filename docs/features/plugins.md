@@ -201,7 +201,9 @@ It checks syntax/schema, not factual correctness. `AvailableTools` excludes turn
 
 The opt-in `response-validation` injector uses that format information for bounded correction followed by an explicit
 failure. `empty-response.retries` bounds nudges; `loop-detection.unavailable_limit` bounds consecutive attempts to
-invoke unavailable tools. Defaults preserve the advisory behaviour of existing agents. See each plugin's README.
+invoke unavailable tools. The [loop detector](https://github.com/idelchi/aura/tree/main/plugins/injectors/loop-detection)
+checks for unchanged results before warning. Its `windows` map overrides the default `window` per tool. Opting into
+`disable_tool` counts repeated successful requests even when their results differ.
 
 Every hook receives a base `sdk.Context` with runtime state (agent, mode, tokens, model info, session stats, tool history) plus timing-specific fields:
 

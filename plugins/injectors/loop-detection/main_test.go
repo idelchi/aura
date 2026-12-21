@@ -50,3 +50,38 @@ func TestLoopDisabling(t *testing.T) {
 		})
 	}
 }
+
+func TestProgress(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		first, last  sdk.ToolCall
+		strict, warn bool
+	}{
+		{"progress", sdk.ToolCall{Result: "step 1"}, sdk.ToolCall{Result: "step 2"}, false, false},
+		{"recovered", sdk.ToolCall{Error: "busy"}, sdk.ToolCall{Result: "ready"}, false, false},
+		{"unchanged", sdk.ToolCall{Result: "busy"}, sdk.ToolCall{Result: "busy"}, false, true},
+		{"strict retrieval", sdk.ToolCall{Result: "line 1"}, sdk.ToolCall{Result: "line 2"}, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := sdk.AfterToolContext{}
+			ctx.ToolHistory = []sdk.ToolCall{tc.first, tc.last}
+			ctx.PluginConfig = map[string]any{"disable_tool": tc.strict}
+			result, err := AfterToolExecution(t.Context(), ctx)
+			if err != nil || (result.Message != "") != tc.warn || (len(result.DisableTools) > 0) != tc.strict {
+				t.Fatalf("result=%+v err=%v", result, err)
+			}
+		})
+	}
+}
+
+func TestToolWindow(t *testing.T) {
+	ctx := sdk.AfterToolContext{}
+	ctx.PluginConfig = map[string]any{"windows": map[string]any{"advance": 4}}
+	for i := 1; i <= 4; i++ {
+		ctx.ToolHistory = append(ctx.ToolHistory, sdk.ToolCall{Name: "advance", Result: "ok"})
+		result, err := AfterToolExecution(t.Context(), ctx)
+		if err != nil || (result.Message != "") != (i == 4) {
+			t.Fatalf("call %d: %+v err=%v", i, result, err)
+		}
+	}
+}

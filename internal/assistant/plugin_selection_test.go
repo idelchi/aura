@@ -196,3 +196,25 @@ func TestInvalidToolInputPrecedesPluginHooks(t *testing.T) {
 		t.Fatalf("invalid caller input blamed on a plugin: %v", err)
 	}
 }
+
+// TestLoopDetectionConfig exercises per-tool windows with real tool history through Yaegi.
+func TestLoopDetectionConfig(t *testing.T) {
+	a := pluginAssistant(t, "../../plugins/injectors/loop-detection", map[string]string{
+		"config/features/plugins.yaml": heredoc.Doc(`
+			plugins:
+			  config:
+			    local:
+			      loop-detection:
+			        windows:
+			          advance: 4
+		`),
+	})
+
+	for i, output := range []string{"first", "next", "next", "next", "next"} {
+		a.Track("advance", nil, output, "", 0)
+		got := a.tools.injectors.RunAfterTool(t.Context(), a.InjectorState())
+		if (len(got) > 0) != (i == 4) {
+			t.Fatalf("call %d: got %v, expected a warning only after four identical results", i+1, got)
+		}
+	}
+}

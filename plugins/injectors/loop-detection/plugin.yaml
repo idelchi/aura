@@ -2,4 +2,5 @@ description: "Detects consecutive identical tool calls"
 config:
   unavailable_limit: 0 # Positive opts into stopping consecutive unavailable-tool attempts.
   window: 2
+  windows: {} # Per-tool overrides keyed by exact tool name.
   disable_tool: false
