@@ -3,6 +3,8 @@ package config
 import (
 	"fmt"
 	"time"
+
+	"github.com/idelchi/aura/pkg/llm/thinking"
 )
 
 // Compaction holds configuration for context compaction.
@@ -23,6 +25,8 @@ type Compaction struct {
 	// named system prompt (from prompts/) instead of delegating to a dedicated agent.
 	// When set, Agent is ignored. This is the "self-compact" signal.
 	Prompt string `yaml:"prompt"`
+	// Think overrides the selected model's reasoning effort for summaries only.
+	Think thinking.Value `yaml:"think,omitempty"`
 	// ToolResultMaxLen is the max byte length of each tool result in the compaction
 	// transcript. Longer results are excerpted with a marker; zero or less omits them.
 	ToolResultMaxLen int `yaml:"tool_result_max_length"`

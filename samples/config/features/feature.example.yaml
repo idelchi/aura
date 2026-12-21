@@ -15,6 +15,7 @@ compaction:
     excerpt_length: 200          # bytes per response (0 keeps names and status only)
   agent: Compaction              # dedicated agent for generating summaries
   prompt: ""                     # named prompt for self-compaction (overrides agent — uses current model)
+  # think: low                  # override reasoning for summaries only
   tool_result_max_length: 200    # max bytes for tool results in compaction transcript
   truncation_retries: [150, 100, 50, 0]  # retry sequence with progressively shorter tool results
   prune:

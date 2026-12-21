@@ -47,11 +47,14 @@ func TestCompactionInferenceSettings(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		think      thinking.Value
+		override   thinking.Value
 		generation *generation.Generation
 	}{
 		{name: "configured", think: thinking.NewValue("low"), generation: configured},
 		{name: "off", think: thinking.NewValue(false), generation: &generation.Generation{ThinkBudget: new(int)}},
 		{name: "unset"},
+		{name: "override", think: thinking.NewValue("high"), override: thinking.NewValue("low"), generation: configured},
+		{name: "disable", think: thinking.NewValue("high"), override: thinking.NewValue(false)},
 	} {
 		for _, dedicated := range []bool{false, true} {
 			for _, chunks := range []int{1, 2} {
@@ -63,6 +66,7 @@ func TestCompactionInferenceSettings(t *testing.T) {
 					}
 					a.resolved.compactModel = &model.Model{Name: wanted.Name}
 					a.cfg.Features.Compaction.Agent = "Disabled"
+					a.cfg.Features.Compaction.Think = tc.override
 					if dedicated {
 						a.cfg.Features.Compaction.Prompt = ""
 						a.agent.Model.Think = thinking.NewValue("high")
@@ -80,10 +84,14 @@ func TestCompactionInferenceSettings(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
+					expected := tc.think
+					if !tc.override.IsUnset() {
+						expected = tc.override
+					}
 					calls := 0
 					resolved.provider = compactionRequestProbe{Provider: resolved.provider, chat: func(req request.Request) (message.Message, usage.Usage, error) {
 						calls++
-						if !reflect.DeepEqual(req.Think, wanted.Think.Ptr()) || !reflect.DeepEqual(req.Generation, wanted.Generation) {
+						if !reflect.DeepEqual(req.Think, expected.Ptr()) || !reflect.DeepEqual(req.Generation, wanted.Generation) {
 							t.Errorf("request %d lost selected controls: think=%v generation=%+v", calls, req.Think, req.Generation)
 						}
 						if req.Model.Name != wanted.Name || req.ContextLength != wanted.Context {
@@ -117,7 +125,8 @@ func TestCompactionRetryKeepsInferenceSettings(t *testing.T) {
 	a.cfg.Features.Compaction.Chunks = 1
 	a.cfg.Features.Compaction.TruncationRetries = []int{50}
 	a.resolved.compactModel = &model.Model{Name: "test"}
-	a.agent.Model.Think = thinking.NewValue("low")
+	a.agent.Model.Think = thinking.NewValue("high")
+	a.cfg.Features.Compaction.Think = thinking.NewValue("low")
 	a.agent.Model.Generation = &generation.Generation{ThinkBudget: new(512)}
 	a.builder.AddUserMessage(t.Context(), "Keep these facts.", 4)
 	calls := 0

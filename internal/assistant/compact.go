@@ -130,6 +130,10 @@ func (a *Assistant) ResolveCompaction(ctx context.Context) (FeatureResolution, e
 		return FeatureResolution{}, fmt.Errorf("%w: %w", ErrCompactionConfig, err)
 	}
 
+	if think := cfg.Think.Ptr(); think != nil {
+		res.think = think
+	}
+
 	return res, nil
 }
 

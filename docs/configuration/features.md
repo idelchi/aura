@@ -70,6 +70,7 @@ compaction:
     excerpt_length: 200 # bytes per response (0 keeps names and status only)
   agent: Compaction
   # prompt: ""           # named prompt for self-compaction (overrides agent)
+  # think: low           # override the selected model’s reasoning for summaries only
   tool_result_max_length: 200 # bytes per tool result sent to the summarizer; longer results are marked excerpts, <= 0 omits them
   truncation_retries: [150, 100, 50, 0] # smaller lengths for requests over the input budget or after a provider overflow
   prune:
