@@ -12,7 +12,6 @@ tools:
     - Vision
     - WebFetch
     - WebSearch
-    - LoadTools
     - MemoryRead
   disabled:
     - Edit

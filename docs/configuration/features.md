@@ -212,7 +212,7 @@ tools:
     confirm: [] # tool/Bash patterns requiring user approval
     deny: [] # tool/Bash patterns hard-blocked
   opt_in: [] # tools hidden unless explicitly named
-  deferred: [] # tools excluded from request, loaded on demand via LoadTools
+  deferred: [] # tool patterns exposed through LoadTools and CallTool
 ```
 {% endraw %}
 

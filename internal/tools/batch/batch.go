@@ -36,7 +36,8 @@ var disallowed = map[string]bool{
 	"Ask":       true, // blocks for user input
 	"Done":      true, // signals loop exit
 	"Task":      true, // subagent with own loop
-	"LoadTools": true, // triggers state rebuild
+	"LoadTools": true, // changes discovery state
+	"CallTool":  true, // name the target directly in a batch
 }
 
 // Tool lets the LLM dispatch multiple independent tool calls in parallel.
@@ -74,6 +75,7 @@ func New() *Tool {
 					- Operations must happen in a specific order
 					- You're modifying the same file in multiple calls
 
+					Name deferred tools directly inside the batch, without a CallTool wrapper.
 					1-25 tool calls per batch. Parallel-safe calls run concurrently, then
 					other calls run sequentially. Partial failures do not stop other calls.
 				`),

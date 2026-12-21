@@ -42,8 +42,8 @@ func (d DeferredToolIndex) Render() string {
 
 	var b strings.Builder
 
-	b.WriteString("The following tools are available but not yet loaded. ")
-	b.WriteString("Use LoadTools to load them before use:\n")
+	b.WriteString("Deferred tools are available through CallTool. ")
+	b.WriteString("Use LoadTools for schemas as needed:\n")
 
 	for _, name := range d.BuiltIn {
 		fmt.Fprintf(&b, "- %s\n", name)

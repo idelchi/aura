@@ -73,21 +73,24 @@ type ModeData struct {
 // ToolsData holds eager and deferred tool information for template consumption.
 // Templates use {{ .Tools.Eager }} and {{ .Tools.Deferred }}.
 type ToolsData struct {
-	Eager    []string // currently callable tool names, including LoadTools when deferred tools exist
+	Eager    []string // currently callable tool names, including LoadTools and CallTool when deferred tools exist
 	Deferred string   // pre-rendered deferred tool index (empty = none)
 }
 
 // NewToolsData creates the tool context exposed to prompt templates.
-// LoadTools is injected by the assistant after prompt composition, so it must
-// also be represented here whenever deferred tools exist.
+// Include the discovery functions registered after prompt composition.
 func NewToolsData(eager []string, deferred string) ToolsData {
 	data := ToolsData{
 		Eager:    slices.Clone(eager),
 		Deferred: deferred,
 	}
 
-	if deferred != "" && !slices.Contains(data.Eager, "LoadTools") {
-		data.Eager = append(data.Eager, "LoadTools")
+	if deferred != "" {
+		for _, name := range []string{"LoadTools", "CallTool"} {
+			if !slices.Contains(data.Eager, name) {
+				data.Eager = append(data.Eager, name)
+			}
+		}
 	}
 
 	return data

@@ -97,9 +97,6 @@ type Runtime struct {
 	ExtraFilter *tool.Filter
 	// OptInTools lists tool names that are hidden unless explicitly enabled by name or narrow glob.
 	OptInTools []string
-	// LoadedTools tracks tools loaded via LoadTools this session. Deferred tools
-	// in this set stay eager on subsequent rebuilds.
-	LoadedTools map[string]bool
 	// ConditionState holds the current runtime state for evaluating tool/MCP conditions.
 	// Nil means "skip all condition checks" (e.g. `aura tools` CLI, startup before model resolution).
 	ConditionState *condition.State
@@ -502,21 +499,8 @@ func (c Config) Tools(agent, mode string, rt *Runtime) (tool.Tools, tool.Tools, 
 	// Split into eager and deferred sets.
 	var eager, deferred tool.Tools
 
-	var loadedTools map[string]bool
-
-	if rt != nil {
-		loadedTools = rt.LoadedTools
-	}
-
 	for _, t := range all {
 		name := t.Name()
-
-		// Tools already loaded this session stay eager.
-		if loadedTools[name] {
-			eager = append(eager, t)
-
-			continue
-		}
 
 		// Check built-in deferred patterns.
 		if wildcard.MatchAny(name, c.Features.ToolExecution.Deferred...) {

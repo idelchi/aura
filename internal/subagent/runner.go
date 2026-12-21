@@ -137,24 +137,15 @@ func (r *Runner) Run(ctx context.Context, prompt string) (Result, error) {
 		Tools:      make(map[string]int),
 	}
 
-	// Load deferred tools into this conversation only. Never call the parent's LoadTools callback.
 	if len(r.Deferred) != 0 {
-		r.Tools.Add(loadtools.New(r.Deferred, func(names []string) error {
-			for _, name := range names {
-				t, err := r.Deferred.Get(name)
-				if err != nil {
-					return err
-				}
-				r.Tools.Add(t)
-				if r.Conversation != nil {
-					if r.Conversation.LoadedTools == nil {
-						r.Conversation.LoadedTools = make(map[string]bool)
-					}
-					r.Conversation.LoadedTools[name] = true
-				}
+		catalog := loadtools.Catalog{Deferred: r.Deferred}
+		if r.Conversation != nil {
+			if r.Conversation.LoadedTools == nil {
+				r.Conversation.LoadedTools = make(map[string]bool)
 			}
-			return nil
-		}))
+			catalog.Loaded = r.Conversation.LoadedTools
+		}
+		catalog.Register(&r.Tools)
 	}
 
 	for step := 0; r.MaxSteps == -1 || step < r.MaxSteps; step++ {
@@ -235,14 +226,15 @@ func lastAssistantContent(history message.Messages) string {
 //   - Enforcement controlled by ReadBeforePolicy on context — defaults apply
 //   - No mode-aware "tool not found" — runner is config-agnostic
 func (r *Runner) executeToolCall(ctx context.Context, builder *conversation.Builder, tc call.Call, result *Result) {
-	t, err := r.Tools.Get(tc.Name)
+	rawName := tc.Name
+	t, tc, err := loadtools.Resolve(r.Tools, tc)
 	if err != nil {
-		builder.AddToolResult(ctx, tc.Name, tc.ID, fmt.Sprintf("Error: tool %q not found", tc.Name), 0)
+		builder.AddToolResult(ctx, tc.Name, tc.ID, "Error: "+err.Error(), 0)
 
 		return
 	}
 
-	t, tc.Arguments, err = tool.Prepare(t, tc.Arguments)
+	t, tc.Arguments, err = loadtools.Prepare(t, tc.Arguments, tc.Name != rawName)
 	if err != nil {
 		builder.AddToolResult(ctx, tc.Name, tc.ID, fmt.Sprintf("Error: %v", err), 0)
 		return

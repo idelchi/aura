@@ -128,7 +128,7 @@ tools:
     - Write
     - Task
   deferred:                      # glob patterns for tools excluded from request, listed in prompt index instead
-    - mcp__*                     # model loads them on demand via LoadTools; reduces context for MCP-heavy setups
+    - mcp__*                     # LoadTools shows schemas. CallTool invokes a deferred tool.
   parallel:                      # enable parallel tool execution (nil = true; set false to force sequential)
 
 # Token estimation method.

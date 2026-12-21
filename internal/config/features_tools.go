@@ -99,8 +99,7 @@ type ToolExecution struct {
 	// The bare "*" wildcard does NOT satisfy opt-in — only explicit names or narrow globs do.
 	OptIn []string `yaml:"opt_in"`
 	// Deferred lists tool name patterns excluded from request.Tools and listed in a
-	// lightweight system prompt index instead. The model can load them on demand via
-	// the LoadTools meta-tool. Empty = all tools are eager (no change in behavior).
+	// lightweight index. LoadTools describes them and CallTool invokes them.
 	Deferred []string `yaml:"deferred"`
 	// WebFetchMaxBodySize is the maximum response body size in bytes for the WebFetch tool.
 	WebFetchMaxBodySize int64 `yaml:"webfetch_max_body_size"`

@@ -366,6 +366,23 @@ func (b *Builder) AddAssistantMessage(msg message.Message) {
 	})
 }
 
+// resultName pairs results with the function the model called. A deferred
+// invocation runs under the target's name but uses CallTool on the wire.
+func (b *Builder) resultName(id, name string) string {
+	for _, m := range slices.Backward(b.history) {
+		if !m.IsAssistant() {
+			continue
+		}
+		for _, c := range m.Calls {
+			if c.ID == id {
+				return c.Name
+			}
+		}
+		break
+	}
+	return name
+}
+
 // AddToolResult adds a tool execution result to the API history.
 // When estimatedTokens > 0, it is used directly (avoids re-estimation).
 func (b *Builder) AddToolResult(
@@ -378,7 +395,7 @@ func (b *Builder) AddToolResult(
 
 	b.history.Add(message.Message{
 		Role:       roles.Tool,
-		ToolName:   toolName,
+		ToolName:   b.resultName(toolCallID, toolName),
 		ToolCallID: toolCallID,
 		Content:    result,
 		Images:     images,
@@ -403,7 +420,7 @@ func (b *Builder) AddEphemeralToolResult(
 
 	b.history.Add(message.Message{
 		Role:       roles.Tool,
-		ToolName:   toolName,
+		ToolName:   b.resultName(toolCallID, toolName),
 		ToolCallID: toolCallID,
 		Content:    result,
 		Type:       message.Ephemeral,

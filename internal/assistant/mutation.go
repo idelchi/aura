@@ -277,7 +277,7 @@ func (a *Assistant) TemplateData() config.TemplateData {
 // ToggleThink, SetThink, CycleThink, ResizeContext, SetDone, EnableAsk,
 // FilterTools, ToggleSandbox, MergeFeatures, SetSandbox, SetWorkDir,
 // reloadConfig, reconnectMCP, CompactWith, SetReadBeforePolicy,
-// RegisterMCPSession, ResumeSession, and recursively via LoadTools callback.
+// RegisterMCPSession and ResumeSession.
 // RebuildState recomputes the agent's active tool set, features, prompt, and status.
 func (a *Assistant) RebuildState() error {
 	return a.rebuildState()
@@ -402,10 +402,7 @@ func (a *Assistant) rebuildState() error {
 	// 4. Sync task-level tool filter so BuildAgent/Tools renders {{ .Tools.Eager }}/{{ .Tools.Deferred }} correctly.
 	a.rt.ExtraFilter = a.tools.extraFilter
 
-	// 5. Sync loaded tools so Config.Tools() knows which deferred tools stay eager.
-	a.rt.LoadedTools = a.tools.loaded
-
-	// 6. Build condition state for tool filtering.
+	// 5. Build condition state for tool filtering.
 	m := a.resolved.model.Deref()
 
 	a.rt.ConditionState = &condition.State{
@@ -442,25 +439,23 @@ func (a *Assistant) rebuildState() error {
 		},
 	}
 
-	// 7. Build agent with CORRECT features.
+	// 6. Build agent with CORRECT features.
 	prompt, templateData, eager, deferred, err := a.cfg.BuildAgent(a.agent.Name, a.agent.Mode, a.agent.System, data, a.paths, a.rt)
 	if err != nil {
 		return fmt.Errorf("rebuilding agent state: %w", err)
 	}
 
-	// 8. Build hooks.
+	// 7. Build hooks.
 	hooksRunner, err := hooks.New(a.cfg.FilteredHooks(a.agent.Name, a.agent.Mode))
 	if err != nil {
 		return fmt.Errorf("loading hooks: %w", err)
 	}
 
-	// 9. All construction succeeded — swap atomically.
+	// 8. All construction succeeded — swap atomically.
 	a.resolved.template = templateData
 	a.agent.Prompt = prompt.String()
 	a.agent.Tools = eager
 	a.builder.UpdateSystemPrompt(a.ctx, a.agent.Prompt)
-
-	a.resolved.schemaTokens = a.estimator.EstimateLocal(a.agent.Tools.Schemas().Render())
 
 	a.resolved.hooks = hooksRunner
 	a.resolved.hooks.OnStart = func(name string) {
@@ -479,24 +474,11 @@ func (a *Assistant) rebuildState() error {
 	// Apply text overrides (Done/Ask now flow through Config.Tools() for filtering).
 	a.cfg.ToolDefs.Apply(&a.agent.Tools)
 
-	// Store deferred set for error messages (tools.go uses it to distinguish
-	// "deferred but not loaded" from "disabled by mode").
+	a.cfg.ToolDefs.Apply(&deferred)
 	a.tools.deferred = deferred
-
-	// Inject LoadTools meta-tool when deferred tools exist.
-	// Created fresh each rebuild (Done tool pattern) — captures current deferred set.
-	if len(deferred) > 0 {
-		lt := loadtools.New(deferred, func(names []string) error {
-			for _, n := range names {
-				a.tools.loaded[n] = true
-			}
-
-			a.rt.LoadedTools = a.tools.loaded
-
-			return a.rebuildState()
-		})
-		a.agent.Tools.Add(lt)
-	}
+	catalog := loadtools.Catalog{Deferred: deferred, Loaded: a.tools.loaded}
+	catalog.Register(&a.agent.Tools)
+	a.resolved.schemaTokens = a.estimator.EstimateLocal(a.agent.Tools.Schemas().Render())
 
 	a.resolved.sandbox = buildSandbox(a.toggles.sandbox, a.cfg.EffectiveRestrictions(), a.effectiveWorkDir())
 	a.resolved.toolPolicy = new(a.cfg.EffectiveToolPolicy(a.agent.Name, a.agent.Mode))

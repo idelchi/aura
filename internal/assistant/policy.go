@@ -22,7 +22,7 @@ func injectionStop(injections []injector.Injection) error {
 
 // availableToolNames includes turn restrictions and exhausted conversation budgets.
 func (a *Assistant) availableToolNames() []string {
-	names := a.loop.filterTools(a.agent.Tools).Names()
+	names := a.ToolNames()
 	available := names[:0]
 	for _, name := range names {
 		if !a.session.callLimits.Exhausted(name, a.cfg.Features.ToolExecution.CallLimits) {

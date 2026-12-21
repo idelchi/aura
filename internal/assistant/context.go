@@ -31,7 +31,14 @@ func (a *Assistant) Resolved() config.Resolved { return a.resolved.config }
 func (a *Assistant) SystemPrompt() string { return a.agent.Prompt }
 
 // ToolNames returns the names of the currently active tools.
-func (a *Assistant) ToolNames() []string { return a.loop.filterTools(a.agent.Tools).Names() }
+func (a *Assistant) ToolNames() []string {
+	visible := a.loop.filterTools(a.agent.Tools)
+	names := visible.Names()
+	if visible.Has("CallTool") {
+		names = append(names, a.loop.filterTools(a.tools.deferred).Names()...)
+	}
+	return names
+}
 
 // LoadedTools returns the names of deferred tools loaded this session.
 func (a *Assistant) LoadedTools() []string { return loadedToolNames(a.tools.loaded) }

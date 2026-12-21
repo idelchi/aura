@@ -15,7 +15,7 @@ func TestNewToolsDataIncludesLoadToolsForDeferredTools(t *testing.T) {
 	}{
 		Tools: NewToolsData(
 			[]string{"Read", "Rg"},
-			"The following tools are available but not yet loaded. Use LoadTools to load them before use:\n- mcp__teams__signup\n",
+			"Deferred tools are available through CallTool. Use LoadTools for schemas as needed:\n- mcp__teams__signup\n",
 		),
 	}
 
@@ -38,7 +38,7 @@ You have NO tools available.
 
 	output := rendered.String()
 
-	for _, expected := range []string{"- Read", "- Rg", "- LoadTools", "mcp__teams__signup"} {
+	for _, expected := range []string{"- Read", "- Rg", "- LoadTools", "- CallTool", "mcp__teams__signup"} {
 		if !strings.Contains(output, expected) {
 			t.Errorf("rendered prompt missing %q:\n%s", expected, output)
 		}

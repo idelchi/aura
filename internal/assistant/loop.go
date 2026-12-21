@@ -11,6 +11,7 @@ import (
 	"github.com/idelchi/aura/internal/directive"
 	"github.com/idelchi/aura/internal/injector"
 	"github.com/idelchi/aura/internal/tools/bash"
+	"github.com/idelchi/aura/internal/tools/loadtools"
 	"github.com/idelchi/aura/internal/ui"
 	"github.com/idelchi/aura/pkg/llm/message"
 	"github.com/idelchi/aura/pkg/llm/tool"
@@ -496,7 +497,7 @@ func (a *Assistant) processInputs(ctx context.Context, inputs []ui.UserInput, op
 
 		state.Response.Content = response.Content
 		state.Response.Thinking = response.Thinking
-		state.Response.Calls = convertResponseCalls(response.Calls)
+		state.Response.Calls = a.convertResponseCalls(response.Calls)
 		state.Response.Empty = response.Content == "" && len(response.Calls) == 0
 		state.Response.ContentEmpty = response.Content == ""
 		if state.Response.Empty {
@@ -730,13 +731,15 @@ func (a *Assistant) handleChatError(
 
 // convertResponseCalls converts call.Call (pending LLM tool requests) to injector.ToolCall.
 // At AfterResponse time, calls are unexecuted — Result/Error/Duration are zero.
-func convertResponseCalls(calls []call.Call) []injector.ToolCall {
+func (a *Assistant) convertResponseCalls(calls []call.Call) []injector.ToolCall {
 	if len(calls) == 0 {
 		return nil
 	}
 
 	result := make([]injector.ToolCall, len(calls))
-	for i, c := range calls {
+	for i, raw := range calls {
+		// Report the target to plugins. Invalid calls retain their original envelope.
+		_, c, _ := loadtools.Resolve(a.agent.Tools, raw)
 		result[i] = injector.ToolCall{
 			Name: c.Name,
 			Args: c.Arguments,

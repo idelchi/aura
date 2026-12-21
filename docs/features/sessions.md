@@ -32,7 +32,7 @@ Agent, mode, task, and CLI overrides use the same [feature setting]({{ site.base
 Sessions are stored at `<write home>/sessions/{id}.json`, where the write home is the last `--config` directory (by default the project's `.aura`). The ID is either a UUID (auto-generated) or a user-chosen name set via `/name` (letters, digits, `.`, `_`, `-`). Each session contains:
 
 - Conversation history (all messages except ephemeral error feedback, which is dropped together with the tool calls it answered, so a saved history only holds complete call/result pairs)
-- Metadata: title, agent, mode, model, provider, thinking level, thinking display state, loaded tools (deferred tools activated via LoadTools), sandbox state, read-before policy, session approvals, stats, cumulative token usage
+- Metadata: title, agent, mode, model, provider, thinking level, thinking display state, schemas requested through LoadTools, sandbox state, read-before policy, session approvals, stats, cumulative token usage
 - Todo list
 - `frozen` (immutable sessions) and `parent` (`{id, revision}` of the stored parent a fork was copied from)
 

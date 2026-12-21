@@ -45,7 +45,8 @@ remain ordinary responses.
 | **Speak**        | Text-to-speech via TTS server               | No          | Yes      |
 | **Batch**        | Group independent tool calls                | No          | No       |
 | **Task**         | Delegate to a subagent (opt-in)             | No          | Yes      |
-| **LoadTools**    | Load deferred tool schemas on demand        | No          | No       |
+| **LoadTools**    | Look up deferred schemas by name or glob   | No          | No       |
+| **CallTool**     | Invoke a deferred tool by name             | Target      | Target   |
 | **MemoryRead**   | Read/list/search persistent memory          | No          | Yes      |
 | **MemoryWrite**  | Persist notes to disk                       | No          | Yes      |
 | **Tokens**       | Count tokens in a file or string            | Yes         | Yes      |
@@ -384,7 +385,8 @@ Executes multiple independent tool calls concurrently.
 | ------- | -------- | --------------------------------------------------------- |
 | `calls` | yes      | Array of 1–25 sub-calls, each with `name` and `arguments` |
 
-Partial failures do not stop other calls. Tool policy, guardrails, plugin hooks, sandbox checks, and user hooks all run per sub-call. Disallowed sub-tools: `Batch`, `Ask`, `Done`, `Task`, `LoadTools`.
+Partial failures do not stop other calls. Tool policy, guardrails, plugin hooks, sandbox checks and user hooks run for
+each call. A batch cannot contain `Batch`, `Ask`, `Done`, `Task`, `LoadTools` or `CallTool`.
 
 ## Opt-In Tools
 
@@ -421,19 +423,30 @@ Plugin tools are also opt-in via `opt_in: true` in `plugin.yaml`.
 
 ## Deferred Tools
 
-Tools matching `deferred` glob patterns in `features/tools.yaml`, or from an MCP server with `deferred: true`, are excluded from the initial callable set. Their names are listed separately in the system prompt so the model knows they exist. Patterns work for any tool regardless of source — built-in, plugin, or MCP:
+Use `tools.deferred` for built-ins, plugins or individual MCP tools. Set `deferred: true` on an MCP server to defer
+all its tools. Both settings apply after filtering. Keep frequently used tools direct by leaving them out of both.
 
 ```yaml
-deferred: ["Vision", "mcp__github__*", "mcp__portainer__*"]
+tools:
+  deferred:
+    - Vision
+    - mcp__portainer__*
 ```
 
-`LoadTools` is automatically added to both the callable schemas and the prompt's currently loaded tool list whenever deferred tools exist:
+When any deferred tools are visible, Aura lists their names in the system prompt and advertises two functions.
 
-| Param   | Required | Description                                                      |
-| ------- | -------- | ---------------------------------------------------------------- |
-| `tools` | yes      | Tool names or glob patterns (e.g. `Vision`, `mcp__portainer__*`) |
+| Function | Example arguments |
+|---|---|
+| `LoadTools` returns descriptions and JSON schemas in a tool result | `{"tools":["mcp__portainer__*"]}` |
+| `CallTool` runs one target by exact name | `{"name":"mcp__portainer__envs","arguments":{}}` |
 
-Loaded schemas persist for the rest of the session.
+The model can call a known tool immediately or request its schema again after compaction. Invalid target arguments
+return the expected input schema. Discovery leaves the system prompt and advertised functions unchanged so the provider
+can reuse the conversation prefix. A large lookup still costs context. Prefer specific names or narrow globs.
+
+The target goes through normal validation, bindings, permissions, sandboxing, hooks and call limits. Configure those by
+target name. In a `Batch`, name the target directly. The session records which schemas were requested, but that record
+never grants access. Each delegation has its own filtered tools and discovery history.
 
 ## Tool Guards
 

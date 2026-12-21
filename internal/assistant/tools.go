@@ -24,6 +24,7 @@ import (
 	"github.com/idelchi/aura/internal/task"
 	"github.com/idelchi/aura/internal/tools"
 	"github.com/idelchi/aura/internal/tools/filetime"
+	"github.com/idelchi/aura/internal/tools/loadtools"
 	"github.com/idelchi/aura/internal/tools/vision"
 	"github.com/idelchi/aura/internal/ui"
 	"github.com/idelchi/aura/pkg/llm/message"
@@ -58,6 +59,9 @@ type execResult struct {
 // ParallelOverride interface. Used by the Batch tool to mirror the main
 // pipeline's two-pass dispatch logic.
 func (a *Assistant) IsToolParallel(name string) bool {
+	if name == "LoadTools" { // mutates the conversation's discovery record
+		return false
+	}
 	if _, limited := a.cfg.Features.ToolExecution.CallLimits[name]; limited {
 		return false
 	}
@@ -95,8 +99,18 @@ func (a *Assistant) executeTools(ctx context.Context, toolCalls []call.Call) {
 			a.send(ui.SyntheticInjected{Header: "Tool argument correction", Content: note})
 		}
 	}()
-	// Pass 1: register all tool calls upfront as Pending.
-	for _, tc := range toolCalls {
+	// Keep the wire calls in history. Show the actual targets in the UI and
+	// send them through the same pre-flight and scheduling as direct calls.
+	type dispatch struct {
+		call call.Call
+		tool tool.Tool
+		err  error
+	}
+	calls := make([]dispatch, len(toolCalls))
+	visible := a.loop.filterTools(a.agent.Tools)
+	for i, raw := range toolCalls {
+		t, tc, err := loadtools.Resolve(visible, raw)
+		calls[i] = dispatch{tc, t, err}
 		a.builder.AddToolCall(tc.ID, tc.Name, tc.Arguments)
 	}
 
@@ -105,18 +119,18 @@ func (a *Assistant) executeTools(ctx context.Context, toolCalls []call.Call) {
 	// Denied tools get immediate CompleteToolCall + AddEphemeralToolResult.
 	var prepared []preparedCall
 
-	for _, tc := range toolCalls {
+	for i, dispatch := range calls {
+		t, tc, err := dispatch.tool, dispatch.call, dispatch.err
 		a.builder.StartToolCall(tc.ID)
 		debug.Log("[tool] %s args=%s", tc.Name, truncateArgs(tc.Arguments))
 
-		t, err := a.agent.Tools.Get(tc.Name)
 		if err != nil {
 			msg := fmt.Sprintf("Error: %v", err)
 
 			if _, allErr := a.rt.AllTools.Get(tc.Name); allErr == nil {
 				if _, deferErr := a.tools.deferred.Get(tc.Name); deferErr == nil {
 					msg = fmt.Sprintf(
-						"Error: tool %q is deferred and not yet loaded. Call LoadTools to load it first.",
+						"Error: tool %q is deferred. Use LoadTools for its schema and CallTool to invoke it.",
 						tc.Name,
 					)
 				} else {
@@ -142,7 +156,7 @@ func (a *Assistant) executeTools(ctx context.Context, toolCalls []call.Call) {
 
 		configured := t
 		original := tc.Arguments
-		t, tc.Arguments, err = tool.Prepare(configured, tc.Arguments)
+		t, tc.Arguments, err = loadtools.Prepare(configured, tc.Arguments, tc.Name != toolCalls[i].Name)
 		if err != nil {
 			debug.Log("[tool] %s invalid arguments: %v", tc.Name, err)
 			a.builder.CompleteToolCall(ctx, tc.ID, "", err)
@@ -976,6 +990,9 @@ func deriveBashPattern(command string) string {
 // (builder, tracking, LSP, stats, streaming).
 func (a *Assistant) ExecuteSubTool(ctx context.Context, toolName string, args map[string]any) (string, error) {
 	t, err := a.agent.Tools.Get(toolName)
+	if err != nil && a.loop.filterTools(a.agent.Tools).Has("CallTool") {
+		t, err = a.tools.deferred.Get(toolName)
+	}
 	if err != nil {
 		return "", fmt.Errorf("tool %q not found", toolName)
 	}

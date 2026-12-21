@@ -39,7 +39,7 @@ and `shellQuote` are available; see [external YAML data](../commands/task#extern
 | `{{ .Provider.URL }}`        | Configured API base URL (no authentication credentials) |
 | `{{ .Agent }}`               | Active agent name                             |
 | `{{ .Mode.Name }}`           | Active mode name                              |
-| `{{ .Tools.Eager }}`         | Currently callable tool names (range-iterable); includes `LoadTools` when deferred tools exist |
+| `{{ .Tools.Eager }}`         | Currently callable tool names (range-iterable); includes `LoadTools` and `CallTool` when deferred tools exist |
 | `{{ .Tools.Deferred }}`      | Pre-rendered index of available deferred tools |
 | `{{ .Files }}`               | Autoloaded file entries from agent `files:`   |
 | `{{ .Workspace }}`           | Injected AGENTS.md workspace instructions     |
@@ -84,8 +84,8 @@ Use TodoCreate to record a multi-step plan.
 {{ end }}
 ```
 
-Deferred tools enter this set after they are loaded. Agent, mode and task filters
-are applied before rendering the prompt.
+Agent, mode and task filters apply before rendering. Deferred tools stay in `.Tools.Deferred` after lookup. The
+`.Tools.Eager` list stays stable and includes `LoadTools` and `CallTool` whenever the deferred list is nonempty.
 
 ## Inheritance
 

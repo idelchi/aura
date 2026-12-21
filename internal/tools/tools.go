@@ -59,7 +59,7 @@ func (e *SetupError) Error() string { return e.Err.Error() }
 func (e *SetupError) Unwrap() error { return e.Err }
 
 // All returns all built-in tools with runtime-dependent configuration applied.
-// Meta-tools (Ask, Done, LoadTools) are injected later by rebuildState().
+// Meta-tools (Ask, Done, LoadTools, CallTool) are injected later by rebuildState().
 // Batch is always registered; Task is conditional (only if subagent agents exist).
 // None of those meta-tools are returned here — only the base set.
 // pluginCache is optional (nil when plugins are disabled).

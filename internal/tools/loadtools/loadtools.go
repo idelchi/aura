@@ -1,129 +1,139 @@
-// Package loadtools provides a meta-tool for on-demand loading of deferred tool schemas.
+// Package loadtools exposes deferred tools without changing the model's prompt prefix.
 package loadtools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
-	"github.com/MakeNowJust/heredoc/v2"
-
 	"github.com/idelchi/aura/pkg/llm/tool"
+	"github.com/idelchi/aura/pkg/llm/tool/call"
+	"github.com/idelchi/aura/pkg/providers"
 	"github.com/idelchi/aura/pkg/wildcard"
 )
 
-// Inputs defines the parameters for the LoadTools tool.
+// Catalog is scoped to one filtered agent and conversation. Loading a schema
+// changes neither the system prompt nor the functions offered to the model.
+type Catalog struct {
+	Deferred tool.Tools
+	Loaded   map[string]bool
+}
+
+// Register adds the same two functions for the lifetime of the catalog.
+func (c Catalog) Register(tools *tool.Tools) {
+	if len(c.Deferred) == 0 {
+		return
+	}
+	tools.Add(&Tool{Base: tool.Base{Text: tool.Text{
+		Description: "Look up deferred tool schemas by name or glob.",
+		Usage:       "Read the returned parameters, then use CallTool. Repeat the lookup if you need the schema again.",
+		Examples:    `{"tools":["Vision","mcp__portainer__*"]}`,
+	}}, catalog: c})
+	tools.Add(&Proxy{Base: tool.Base{Text: tool.Text{
+		Description: "Invoke one deferred tool by its exact name.",
+		Usage:       "Check the schema with LoadTools before guessing parameters. Pass an object in arguments, or {} for no parameters.",
+		Examples:    `{"name":"mcp__example__search","arguments":{"query":"cats"}}`,
+	}}, catalog: c})
+}
+
 type Inputs struct {
 	Tools []string `json:"tools" jsonschema:"required,description=Tool names or glob patterns to load"`
 }
 
-// Tool loads deferred tool schemas on demand. When called, it marks the
-// requested tools as loaded and triggers a state rebuild so they appear
-// in subsequent request.Tools.
+// Tool returns the same parameter schemas that a direct call would advertise.
 type Tool struct {
 	tool.Base
-
-	deferred tool.Tools
-	onLoad   func(names []string) error
+	catalog Catalog
 }
 
-// New creates a LoadTools tool.
-// deferred is the current set of deferred tools (for name resolution and descriptions).
-// onLoad is called with the resolved tool names — it must update the loaded set and rebuild state.
-func New(deferred tool.Tools, onLoad func([]string) error) *Tool {
-	return &Tool{
-		Text: tool.Text{
-			Description: heredoc.Doc(`
-					Load deferred tools by name or server so they become available for use.
-					Call this when you need a tool listed as available but not yet loaded.
-				`),
-			Usage: heredoc.Doc(`
-					After loading, tool schemas are included in subsequent requests and you
-					can call them normally. Supports glob patterns with *.
-				`),
-			Examples: heredoc.Doc(`
-					{"tools": ["Vision"]}
-					{"tools": ["mcp__portainer__*"]}
-					{"tools": ["Vision", "Query"]}
-				`),
-		},
-		deferred: deferred,
-		onLoad:   onLoad,
-	}
-}
+func (*Tool) Name() string          { return "LoadTools" }
+func (t *Tool) Schema() tool.Schema { return tool.GenerateSchema[Inputs](t) }
+func (*Tool) Sandboxable() bool     { return false }
+func (*Tool) Parallel() bool        { return false }
 
-// Name returns the tool's identifier.
-func (t *Tool) Name() string {
-	return "LoadTools"
-}
-
-// Schema returns the provider-agnostic tool definition.
-func (t *Tool) Schema() tool.Schema {
-	return tool.GenerateSchema[Inputs](t)
-}
-
-// Execute resolves the requested tools, loads them, and returns their descriptions.
 func (t *Tool) Execute(_ context.Context, args map[string]any) (string, error) {
 	params, err := tool.ValidateInput[Inputs](args, t.Schema())
 	if err != nil {
 		return "", err
 	}
-
-	resolved := t.resolve(params)
-
-	if len(resolved) == 0 {
-		available := t.deferred.Names()
-
-		return "No matching deferred tools found. Available: " + strings.Join(available, ", "), nil
-	}
-
-	if err := t.onLoad(resolved); err != nil {
-		return "", fmt.Errorf("loading tools: %w", err)
-	}
-
-	// Return descriptions so the model knows what was loaded.
-	var parts []string
-
-	for _, name := range resolved {
-		if d, lookupErr := t.deferred.Get(name); lookupErr == nil {
-			parts = append(parts, fmt.Sprintf("- %s: %s", name, firstLine(d.Description())))
+	var result strings.Builder
+	for _, d := range t.catalog.Deferred {
+		if !wildcard.MatchAny(d.Name(), params.Tools...) {
+			continue
+		}
+		s := d.Schema()
+		parameters, err := parametersJSON(s)
+		if err != nil {
+			return "", fmt.Errorf("schema for %s: %w", d.Name(), err)
+		}
+		fmt.Fprintf(&result, "\n%s: %s\narguments: %s\n", d.Name(), s.Description, parameters)
+		if t.catalog.Loaded != nil {
+			t.catalog.Loaded[d.Name()] = true
 		}
 	}
-
-	return fmt.Sprintf(
-		"Loaded %d tools:\n%s\n\nThese tools are now available for use.",
-		len(resolved),
-		strings.Join(parts, "\n"),
-	), nil
+	if result.Len() == 0 {
+		return "No matching deferred tools. Available: " + strings.Join(t.catalog.Deferred.Names(), ", "), nil
+	}
+	return "Use CallTool with name and arguments for these tools:\n" + result.String(), nil
 }
 
-// Sandboxable returns false as this tool has no filesystem operations.
-func (t *Tool) Sandboxable() bool {
-	return false
+func parametersJSON(schema tool.Schema) ([]byte, error) {
+	return json.Marshal(providers.BuildParametersMap(schema.Parameters, true))
 }
 
-// Parallel returns false because LoadTools triggers a full state rebuild via onLoad.
-func (t *Tool) Parallel() bool {
-	return false
-}
-
-// resolve matches deferred tools against the input glob patterns.
-func (t *Tool) resolve(params *Inputs) []string {
-	var resolved []string
-
-	for _, d := range t.deferred {
-		if wildcard.MatchAny(d.Name(), params.Tools...) {
-			resolved = append(resolved, d.Name())
+// Prepare includes the missing parameter schema when an indirect call fails
+// validation. Use the public schema so bound inputs remain private.
+func Prepare(t tool.Tool, args map[string]any, indirect bool) (tool.Tool, map[string]any, error) {
+	target, prepared, err := tool.Prepare(t, args)
+	if err != nil && indirect {
+		params, marshalErr := parametersJSON(t.Schema())
+		if marshalErr != nil {
+			return nil, nil, fmt.Errorf("%w (encoding schema: %w)", err, marshalErr)
 		}
+		return nil, nil, fmt.Errorf("%w\n\n%s arguments: %s", err, t.Name(), params)
 	}
-
-	return resolved
+	return target, prepared, err
 }
 
-func firstLine(s string) string {
-	if before, _, ok := strings.Cut(s, "\n"); ok {
-		return before
-	}
+// Proxy is a wire format only. Resolve the target before permissions, hooks,
+// scheduling and execution so a proxy never runs a tool on its own.
+type Proxy struct {
+	tool.Base
+	catalog Catalog
+}
 
-	return s
+type Invocation struct {
+	Name      string         `json:"name" jsonschema:"required,description=Exact deferred tool name"`
+	Arguments map[string]any `json:"arguments" jsonschema:"required,description=Input object matching the loaded schema"`
+}
+
+func (*Proxy) Name() string          { return "CallTool" }
+func (p *Proxy) Schema() tool.Schema { return tool.GenerateSchema[Invocation](p) }
+func (*Proxy) Execute(context.Context, map[string]any) (string, error) {
+	return "", fmt.Errorf("CallTool requires dispatch through the tool runner")
+}
+
+// Resolve keeps the original call and ID intact in provider history. The
+// execution copy contains the real tool and its arguments, including for MCP.
+func Resolve(tools tool.Tools, tc call.Call) (tool.Tool, call.Call, error) {
+	t, err := tools.Get(tc.Name)
+	p, ok := t.(*Proxy)
+	if !ok {
+		return t, tc, err
+	}
+	_, args, err := tool.Prepare(p, tc.Arguments)
+	if err != nil {
+		return nil, tc, err
+	}
+	input, err := tool.ValidateInput[Invocation](args, p.Schema())
+	if err != nil {
+		return nil, tc, err
+	}
+	target, err := p.catalog.Deferred.Get(input.Name)
+	if err != nil {
+		return nil, tc, fmt.Errorf("%q is not a deferred tool for this agent", input.Name)
+	}
+	tc.Name, tc.Arguments = input.Name, input.Arguments
+	return target, tc, nil
 }

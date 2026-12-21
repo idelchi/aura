@@ -167,7 +167,6 @@ func (a *Assistant) subagentRunner(ctx context.Context, requested string, child 
 // Parent-only callbacks (Task, Batch, Ask and Done) are never attached.
 func (a *Assistant) subagentRuntime(cfg config.Config, child *session.Delegation) (*config.Runtime, error) {
 	rt := *a.rt
-	rt.LoadedTools = child.LoadedTools
 	rt.OptInTools = slices.Clone(cfg.Features.ToolExecution.OptIn)
 	for _, plugin := range a.tools.plugins.Tools() {
 		if plugin.IsOptIn() {

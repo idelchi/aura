@@ -82,7 +82,8 @@ confined locally.
 
 ## Deferred Tool Loading
 
-Set `deferred: true` to exclude a server's tools from the initial tool set. Tools load on demand via the `LoadTools` meta-tool, reducing context usage in MCP-heavy setups. The server still connects at startup — only tool registration is deferred.
+Set `deferred: true` to expose a server through [LoadTools and CallTool](tools.md#deferred-tools). Aura connects at
+startup and advertises tool names. It returns full schemas in the conversation on request.
 
 Alternatively, defer individual MCP tools via glob patterns in `features/tools.yaml` instead of deferring the entire server: `deferred: ["mcp__github__*"]`.
 

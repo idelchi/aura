@@ -67,7 +67,7 @@ func TestDelegation(t *testing.T) {
 	}
 	a.cfg.Agents = cfg.Agents
 	a.globalFeatures.ToolExecution.Deferred = []string{"Rg"}
-	a.rt.LoadedTools = map[string]bool{"Rg": true}
+	a.tools.loaded = map[string]bool{"Rg": true}
 	a.agent.Model = config.Model{
 		Provider: "router", Name: "auto/worker", Context: 65536,
 		Think: thinking.NewValue("high"), Generation: &generation.Generation{TopK: new(64)},
@@ -102,7 +102,7 @@ func TestDelegation(t *testing.T) {
 			if err != nil || result.Agent != tc.role || result.Incomplete {
 				t.Fatalf("result: %+v (%v)", result, err)
 			}
-			if len(req.Tools) != 2 || req.Tools[0].Name != "Read" || req.Tools[1].Name != "LoadTools" {
+			if len(req.Tools) != 3 || req.Tools[0].Name != "Read" || req.Tools[1].Name != "LoadTools" || req.Tools[2].Name != "CallTool" {
 				t.Fatalf("wrong tools sent: %v", req.Tools)
 			}
 			if req.Model.Name != want.Name || req.ContextLength != want.Context || req.Think == nil ||
@@ -114,7 +114,7 @@ func TestDelegation(t *testing.T) {
 				!strings.Contains(runner.Prompt, "Active Mode: Ask") {
 				t.Fatalf("wrong prompt: %s", runner.Prompt)
 			}
-			if !slices.Equal(runner.Tools.Names(), []string{"Read", "LoadTools"}) || !slices.Equal(runner.Deferred.Names(), []string{"Rg"}) ||
+			if !slices.Equal(runner.Tools.Names(), []string{"Read", "LoadTools", "CallTool"}) || !slices.Equal(runner.Deferred.Names(), []string{"Rg"}) ||
 				runner.MaxSteps != -1 {
 				t.Fatalf("unexpected tools %v, deferred %v, steps %d", runner.Tools.Names(), runner.Deferred.Names(), runner.MaxSteps)
 			}
@@ -134,7 +134,7 @@ func TestDelegation(t *testing.T) {
 	if err != nil || result.Text != "found" {
 		t.Fatalf("result: %+v (%v)", result, err)
 	}
-	if a.cfg.Agents.Get("Explore").Metadata.Model.Name != "small" || !a.rt.LoadedTools["Rg"] {
+	if a.cfg.Agents.Get("Explore").Metadata.Model.Name != "small" || !a.tools.loaded["Rg"] {
 		t.Fatal("delegation mutated shared state")
 	}
 	if len(a.SessionMeta().Delegations) != 0 {

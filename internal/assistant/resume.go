@@ -194,17 +194,9 @@ func (a *Assistant) restoreSession(ctx context.Context, sess *session.Session, o
 	// Mark dirty so AutoSave persists the resumed session
 	a.session.dirty = true
 
-	// Restore loaded tools from session.
-	if len(sess.Meta.LoadedTools) > 0 {
-		for _, name := range sess.Meta.LoadedTools {
-			a.tools.loaded[name] = true
-		}
-
-		a.rt.LoadedTools = a.tools.loaded
-
-		if err := a.rebuildState(); err != nil {
-			return fmt.Errorf("restoring loaded tools: %w", err)
-		}
+	// Discovery is conversation state and never changes the system prompt.
+	for _, name := range sess.Meta.LoadedTools {
+		a.tools.loaded[name] = true
 	}
 
 	// Restore todos
@@ -229,7 +221,6 @@ func (a *Assistant) resetSession(ctx context.Context) error {
 	a.tools.todo.SetSummary("")
 	a.tools.todo.Replace(nil)
 	clear(a.tools.loaded)
-	a.rt.LoadedTools = a.tools.loaded
 	a.session.approvals = make(map[string]bool)
 	a.session.stats = stats.New()
 	a.session.dirty = false

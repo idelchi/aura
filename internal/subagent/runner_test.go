@@ -786,7 +786,7 @@ func TestUnlimitedDelegationLoadsOwnTools(t *testing.T) {
 	probe := &fakeTool{name: "Probe", output: "found"}
 	p := &fakeProvider{responses: []message.Message{
 		toolCallMsg("load", "LoadTools", map[string]any{"tools": []any{"Probe"}}),
-		toolCallMsg("probe", "Probe", nil),
+		toolCallMsg("probe", "CallTool", map[string]any{"name": "Probe", "arguments": map[string]any{}}),
 		textMsg("done"),
 	}}
 	r := newRunner(p, nil)
@@ -796,8 +796,10 @@ func TestUnlimitedDelegationLoadsOwnTools(t *testing.T) {
 	if err != nil || result.Text != "done" || !probe.executed || len(p.requests) != 3 {
 		t.Fatalf("delegation: %+v, err=%v, requests=%d", result, err, len(p.requests))
 	}
-	if len(p.requests[0].Tools) != 1 || p.requests[0].Tools[0].Name != "LoadTools" || len(p.requests[1].Tools) != 2 {
-		t.Fatal("deferred tool was not scoped to subsequent requests")
+	for _, req := range p.requests {
+		if len(req.Tools) != 2 || req.Tools[0].Name != "LoadTools" || req.Tools[1].Name != "CallTool" {
+			t.Fatalf("subagent tool prefix changed: %v", req.Tools)
+		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

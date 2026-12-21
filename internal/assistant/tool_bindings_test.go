@@ -64,10 +64,7 @@ func TestToolBindingsLifecycle(t *testing.T) {
 	if _, visible := deferred.Schema().Parameters.Properties.Get("command"); visible {
 		t.Fatal("deferred schema leaked fixed input")
 	}
-	if a.rt.LoadedTools == nil {
-		a.rt.LoadedTools = make(map[string]bool)
-	}
-	a.rt.LoadedTools["Bash"] = true
+	a.executeTools(t.Context(), []call.Call{{ID: "load", Name: "LoadTools", Arguments: call.Arguments{"tools": []any{"Bash"}}}})
 	if err := a.RebuildState(); err != nil {
 		t.Fatal(err)
 	}

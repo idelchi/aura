@@ -262,4 +262,5 @@ saved session usage and debug response lines (`cache_read`, `cache_write`). They
 Zero counters can mean either no cache use or an endpoint that does not report it. Aura does not infer hits from latency.
 
 Changing tools, system instructions or compacting history can invalidate a prompt prefix. Ordinary turns preserve prior
-reminders; mode changes and deferred-tool loading still change the tools actually offered to the model.
+reminders. Mode changes can change the tool set. [Deferred discovery](../features/tools.md#deferred-tools) keeps
+the prompt and function definitions stable as the model requests schemas.
