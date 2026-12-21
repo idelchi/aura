@@ -426,6 +426,10 @@ func (a *Assistant) Close() {
 	}
 
 	a.tools.plugins.Close()
+
+	if a.session.manager != nil {
+		a.session.manager.Close()
+	}
 }
 
 // Paths returns the filesystem paths context (immutable after construction).

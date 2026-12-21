@@ -38,7 +38,10 @@ Sessions are stored at `<write home>/sessions/{id}.json`, where the write home i
 
 Writes are atomic: the file is replaced via a temporary file, fsync and rename, so a crash leaves either the previous or the new version. A session's `revision` is the sha256 of its stored bytes.
 
-A session is held by one process at a time (a lock under `sessions/.locks/`, released when the process exits). Opening a session another process holds fails with "session is in use by another process".
+Only one assistant can hold a saved session at a time. A second resume fails with "session is in use by another
+process". Switching sessions or closing the assistant releases its lock. The OS also releases it if the process dies.
+Files under `sessions/.locks/` can remain on disk. Their presence does not mean the session is busy. Leave them in
+place so concurrent processes keep locking the same file.
 
 ## Commands
 

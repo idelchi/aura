@@ -97,10 +97,13 @@ func TestAdmittedInputAutoSaves(t *testing.T) {
 		t.Fatalf("failed run lost its user/tool history: %+v", saved[0].Messages)
 	}
 
-	// Resume in a fresh process and complete the work. The first process releases its lease on exit.
-	a.session.manager.Close()
-
+	// Other assistants must wait until the current owner closes, even within one process.
 	b := sessionAssistant(t, dir)
+	if _, err := b.session.manager.Resume(id); !errors.Is(err, session.ErrLocked) {
+		t.Fatalf("resuming a busy session: %v", err)
+	}
+	a.Close()
+
 	resumed, err := b.session.manager.Resume(id)
 	if err != nil {
 		t.Fatal(err)
