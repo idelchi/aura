@@ -63,6 +63,7 @@ type Simple struct {
 
 	// Streaming state
 	tracker        ui.PartTracker
+	stream         *ui.Stream
 	lastErrorShown bool // Prevents double-display between MessageFinalized and AssistantDone
 
 	// Ask tool state — accessed only on Run's goroutine
@@ -73,9 +74,9 @@ type Simple struct {
 }
 
 // New creates a new Simple UI with the given status and optional history file path.
-// All text is written to out, synchronously. Readline draws its prompt and $EDITOR runs on
-// terminal, the terminal behind out: progress redraws never reach a log that out also feeds.
-func New(status ui.Status, historyPath string, out io.Writer, terminal *os.File) *Simple {
+// Prompts and editor output bypass the optional transcript.
+func New(status ui.Status, historyPath string, terminal *os.File, log io.Writer) *Simple {
+	out, stream := ui.Output(terminal, log)
 	return &Simple{
 		status:      status,
 		historyPath: historyPath,
@@ -84,6 +85,7 @@ func New(status ui.Status, historyPath string, out io.Writer, terminal *os.File)
 		actions:     make(chan ui.UserAction),
 		cancel:      make(chan struct{}),
 		out:         out,
+		stream:      stream,
 		terminal:    terminal,
 		clock:       time.Now,
 	}
@@ -219,6 +221,7 @@ func (s *Simple) Run(ctx context.Context) error {
 // events are drained the same way (ui.DrainEvents) and flush waiters released.
 // Cancellation never manufactures an answer or a permission.
 func (s *Simple) shutdown() {
+	s.stream.Finish()
 	if s.pendingConfirm != nil {
 		s.pendingConfirm.Response <- ui.ConfirmDeny
 		s.pendingConfirm = nil
@@ -407,9 +410,7 @@ func (s *Simple) redraw() {
 // the line is ended on screen so the activity becomes visible; later text continues below.
 func (s *Simple) tick() {
 	if s.lineOpen && s.activity.State() == ui.ActivityWorking && s.activity.Quiet(s.clock()) >= ui.ActivityQuiet {
-		fmt.Fprintln(s.out)
-
-		s.lineOpen = false
+		s.endLine()
 	}
 
 	s.redraw()
@@ -428,6 +429,7 @@ func (s *Simple) clearPrompt() {
 // endLine ends an open streamed line, for output that must start on a line of its own.
 func (s *Simple) endLine() {
 	if s.lineOpen {
+		s.stream.Finish()
 		fmt.Fprintln(s.out)
 
 		s.lineOpen = false

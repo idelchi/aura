@@ -85,11 +85,6 @@ func (m *Mirror) OrigStdout() *os.File { return m.origStdout }
 // OrigStderr preserves terminal progress output when stderr is mirrored to a pipe.
 func (m *Mirror) OrigStderr() *os.File { return m.origStderr }
 
-// Stdout returns a writer that writes synchronously to the original stdout and the file.
-// Writes through os.Stdout reach the terminal later, via the tee goroutine; use this writer
-// for output whose order relative to direct terminal writes (e.g. readline redraws) matters.
-func (m *Mirror) Stdout() io.Writer { return io.MultiWriter(m.origStdout, m) }
-
 // Write records semantic transcript text without echoing it to the terminal.
 // It shares the file with mirrored stdout/stderr and serializes complete writes.
 func (m *Mirror) Write(p []byte) (int, error) {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/idelchi/aura/internal/ui"
 	"github.com/idelchi/aura/pkg/llm/message"
 	"github.com/idelchi/aura/pkg/llm/part"
 	"github.com/idelchi/aura/pkg/llm/roles"
@@ -26,13 +27,38 @@ const (
 // updateViewportContent updates the viewport with current chat history.
 // Must be called from Update(), never from View().
 func (m *Model) updateViewportContent() {
+	// Spinner ticks also refresh the viewport. Cache only replies in the
+	// current frame, never each intermediate version of a streaming reply.
+	width := m.hints.Columns(m.width)
+	if m.replies.width != width || m.hints.Plain {
+		m.replies = replies{width: width}
+	}
+	m.replies.frame = make(map[string]string)
 	m.viewport.SetContent(m.renderChatHistory())
+	m.replies.previous = m.replies.frame
+}
+
+type replies struct {
+	width           int
+	markdown        ui.Markdown
+	previous, frame map[string]string
+}
+
+func (r *replies) render(source string, width int) string {
+	text, ok := r.previous[source]
+	if !ok || r.width != width {
+		text = r.markdown.Render(source, width)
+	}
+	if r.frame != nil {
+		r.frame[source] = text
+	}
+	return text
 }
 
 // renderChatHistory renders all messages as a string for the viewport.
 // Tracks line numbers to support text selection highlighting: currentLine is
 // the content line the next write starts on.
-func (m Model) renderChatHistory() string {
+func (m *Model) renderChatHistory() string {
 	var b strings.Builder
 
 	currentLine := 0
@@ -78,7 +104,7 @@ func (m Model) renderChatHistory() string {
 	return b.String()
 }
 
-func (m Model) renderUserEchoes(b *strings.Builder, currentLine *int, texts []string) {
+func (m *Model) renderUserEchoes(b *strings.Builder, currentLine *int, texts []string) {
 	for _, text := range texts {
 		if b.Len() > 0 && !strings.HasSuffix(b.String(), "\n\n") {
 			b.WriteString("\n\n")
@@ -102,7 +128,7 @@ func (m Model) renderUserEchoes(b *strings.Builder, currentLine *int, texts []st
 // Returns the rendered string and the number of lines rendered.
 // A message without visible output renders as ("", 0).
 // The startLine parameter indicates the line number where this message begins.
-func (m Model) renderMessage(msg message.Message, width, startLine int) (string, int) {
+func (m *Model) renderMessage(msg message.Message, width, startLine int) (string, int) {
 	// Type-specific rendering takes priority over role.
 	if msg.IsBookmark() {
 		label := strings.TrimSpace(msg.Content)
@@ -146,7 +172,7 @@ func (m Model) renderMessage(msg message.Message, width, startLine int) (string,
 		rendered = b.String()
 
 	case roles.Assistant:
-		rendered = m.renderAssistant(msg, width)
+		rendered = m.renderAssistant(msg, m.hints.Columns(width))
 	}
 
 	if rendered == "" {
@@ -168,7 +194,7 @@ func (m Model) renderMessage(msg message.Message, width, startLine int) (string,
 // so every block starts on its own line regardless of which part type precedes it.
 // Content opens with the assistant label when it starts the message or follows a tool;
 // thinking and tool blocks carry their own headings.
-func (m Model) renderAssistant(msg message.Message, width int) string {
+func (m *Model) renderAssistant(msg message.Message, width int) string {
 	var blocks []string
 
 	// spoken tracks whether content was shown since the message start or the last tool.
@@ -184,20 +210,27 @@ func (m Model) renderAssistant(msg message.Message, width int) string {
 			}
 
 			blocks = append(blocks, thinkingLabelStyle.Render(thinkingLabel)+"\n"+
-				renderLines(thinkingStyle, ansi.Wordwrap(text, width, "")))
+				renderLines(thinkingStyle, ui.WrapText(text, width)))
 
 		case part.Content:
-			text := strings.TrimSpace(p.Text)
-			if text == "" {
+			text := strings.Trim(p.Text, "\n")
+			if strings.TrimSpace(text) == "" {
 				continue
 			}
 
-			if spoken {
-				blocks = append(blocks, renderLines(contentStyle, ansi.Wordwrap(text, width, "")))
+			if m.hints.Plain {
+				text = renderLines(contentStyle, ui.WrapText(text, width))
 			} else {
-				blocks = append(blocks, renderLabelled(assistantLabel, assistantStyle, text, contentStyle, width))
+				text = m.replies.render(text, width)
 			}
-
+			if !spoken {
+				sep := " "
+				if strings.Contains(text, "\n") || ansi.StringWidth(assistantLabel)+1+ansi.StringWidth(text) > width {
+					sep = "\n"
+				}
+				text = assistantStyle.Render(assistantLabel) + sep + text
+			}
+			blocks = append(blocks, text)
 			spoken = true
 
 		case part.Tool:

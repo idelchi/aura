@@ -1,4 +1,4 @@
-package mirror
+package mirror_test
 
 import (
 	"fmt"
@@ -6,6 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/idelchi/aura/internal/mirror"
+	"github.com/idelchi/aura/internal/ui"
 )
 
 // Stdout writes reach the terminal and the log before Write returns, unlike writes through
@@ -25,13 +28,14 @@ func TestStdoutWritesTerminalAndLogSynchronously(t *testing.T) {
 
 	path := filepath.Join(t.TempDir(), "output.log")
 
-	m, err := New(path)
+	m, err := mirror.New(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer m.Close()
 
-	if _, err := fmt.Fprint(m.Stdout(), "\x1b[36m[Tool: Read]\x1b[0m\n"); err != nil {
+	out, _ := ui.Output(m.OrigStdout(), m)
+	if _, err := fmt.Fprint(out, "\x1b[36m[Tool: Read]\x1b[0m\n"); err != nil {
 		t.Fatal(err)
 	}
 

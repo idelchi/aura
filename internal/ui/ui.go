@@ -83,8 +83,10 @@ type Status struct {
 
 // DisplayHints holds UI-specific display preferences.
 type DisplayHints struct {
-	Verbose bool
-	Auto    bool
+	Plain    bool
+	MaxWidth int
+	Verbose  bool
+	Auto     bool
 }
 
 // DisplayHintsChanged is emitted when UI display preferences change.

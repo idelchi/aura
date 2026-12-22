@@ -26,6 +26,23 @@ Resolution order: `prompt:` wins over `agent:`. If neither is set: Compaction fa
 | Title                                  | Yes      | Yes       | Falls back to first user message if neither configured                         |
 | Vision, STT, TTS, Embeddings, Reranker | Yes      | No        | Agent name provides model/provider — no runtime resolution                     |
 
+## Terminal Display
+
+`.aura/config/features/display.yaml` controls how assistant messages appear in the terminal.
+
+```yaml
+display:
+  markdown: true
+  width: 0
+```
+
+Replies render as Markdown by default. Set `markdown: false` to see the source with word wrapping. Thinking stays plain
+and follows the existing verbose setting. Width `0` follows the terminal. A positive width caps the number of columns
+used for assistant output, including thinking and tools. The usual agent, mode and CLI overrides apply, including
+explicit `false` and `0`. For example, `-O features.display.width=100` limits output on a wide terminal.
+
+See [chat rendering](../ui/index.md#chat-rendering) for streaming and transcript behaviour.
+
 ## Git Snapshots
 
 **File:** `features/snapshot.yaml`

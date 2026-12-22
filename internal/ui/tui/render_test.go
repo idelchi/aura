@@ -419,3 +419,19 @@ func TestRenderRestoredHistory(t *testing.T) {
 		t.Errorf("restored call = %q, want a pending tool heading", got[2])
 	}
 }
+
+func TestRenderReplyRespectsDisplayHints(t *testing.T) {
+	t.Parallel()
+	m := renderTestModel(true)
+	m.hints.MaxWidth = 24
+	m.messages = message.Messages{assistantMessage(contentPart("Take the **north passage** to the harbour."))}
+	m.updateViewportContent()
+	if got := ansi.Strip(m.renderChatHistory()); strings.Contains(got, "**") || !strings.Contains(got, "north passage\nto the harbour.") {
+		t.Errorf("formatted: %q", got)
+	}
+	m.hints = ui.DisplayHints{Plain: true}
+	m.updateViewportContent()
+	if got := ansi.Strip(m.renderChatHistory()); !strings.Contains(got, "**north passage**") {
+		t.Errorf("raw: %q", got)
+	}
+}

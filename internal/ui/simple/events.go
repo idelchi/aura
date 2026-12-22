@@ -2,7 +2,6 @@ package simple
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -24,15 +23,17 @@ import (
 func (s *Simple) handleEvent(event ui.Event) {
 	s.activity.Observe(event, s.clock())
 
+	s.stream.Before(event)
+
 	switch e := event.(type) {
 	case ui.MessageAdded:
 		s.handleMessageAdded(e)
 	case ui.MessageStarted:
 		s.tracker.Reset()
 	case ui.MessagePartAdded:
-		s.handleMessagePartAdded(e)
+		s.renderPart(s.tracker.Added(e.Part), e.Part)
 	case ui.MessagePartUpdated:
-		s.handleMessagePartUpdated(e)
+		s.renderPart(s.tracker.Updated(e.Part), e.Part)
 	case ui.MessageFinalized:
 		s.handleMessageFinalized(e)
 	case ui.StatusChanged:
@@ -96,32 +97,17 @@ func (s *Simple) handleMessageAdded(e ui.MessageAdded) {
 	s.printed(ui.LineStart)
 }
 
-func (s *Simple) handleMessagePartAdded(e ui.MessagePartAdded) {
-	d := s.tracker.Added(e.Part)
-
-	if e.Part.IsTool() {
-		// Registered only — its header prints once it runs. End an open streamed line
-		// now, so the header does not continue the text.
-		s.endLine()
-
-		return
-	}
-
-	s.renderPart(d, e.Part, ui.RenderPartAdded)
-}
-
-func (s *Simple) handleMessagePartUpdated(e ui.MessagePartUpdated) {
-	s.renderPart(s.tracker.Updated(e.Part), e.Part, ui.RenderPartUpdated)
-}
-
 // renderPart prints a streamed part. The prompt is removed first unless the part prints
 // nothing (hidden thinking within a thinking section), which avoids redrawing it per delta.
-func (s *Simple) renderPart(d ui.Delta, p part.Part, render func(io.Writer, ui.Delta, part.Part, bool, string) ui.Line) {
+func (s *Simple) renderPart(d ui.Delta, p part.Part) {
 	if !(p.IsThinking() && !s.hints.Verbose && !d.SectionBreak) {
 		s.clearPrompt()
 	}
 
-	s.printed(render(s.out, d, p, s.hints.Verbose, s.status.AssistantPrompt()))
+	s.printed(s.stream.Render(s.out, d, p, s.hints, s.status.AssistantPrompt()))
+	if p.IsTool() {
+		s.endLine()
+	}
 }
 
 func (s *Simple) handleMessageFinalized(e ui.MessageFinalized) {

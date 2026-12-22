@@ -12,7 +12,7 @@ import (
 )
 
 func TestSimpleShutdownNeverApproves(t *testing.T) {
-	s := simple.New(ui.Status{Agent: "test"}, filepath.Join(t.TempDir(), "history"), os.Stdout, os.Stdout)
+	s := simple.New(ui.Status{Agent: "test"}, filepath.Join(t.TempDir(), "history"), os.Stdout, nil)
 
 	ask := make(chan string, 1)
 	confirm := make(chan ui.ConfirmAction, 1)

@@ -88,6 +88,7 @@ type Model struct {
 	height   int                  // Terminal height
 
 	// Conversation history
+	replies        replies
 	messages       message.Messages // All finalized messages
 	currentMessage *message.Message // Message being streamed
 

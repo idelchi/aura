@@ -34,7 +34,7 @@ func prepare(t *testing.T) *harness {
 	t.Helper()
 
 	reader, writer := io.Pipe()
-	s := New(ui.Status{Agent: "test"}, "", os.Stdout, os.Stdout)
+	s := New(ui.Status{Agent: "test"}, "", os.Stdout, nil)
 	s.stdin = reader
 
 	return &harness{t: t, s: s, input: writer, cancel: func() {}, done: make(chan error, 1)}

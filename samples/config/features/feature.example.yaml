@@ -2,6 +2,11 @@
 # Full reference of all feature configuration fields.
 # Each top-level key is a separate feature. In practice, each feature lives in its own file.
 
+# Terminal output for assistant messages. Logs keep the Markdown source.
+display:
+  markdown: true # false shows the source with word wrapping
+  width: 0       # terminal columns, or set a narrower limit
+
 # Context compaction — automatically compresses conversation history.
 # Triggered when context window fills up. Also available via /compact.
 compaction:

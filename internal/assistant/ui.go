@@ -89,9 +89,12 @@ func (a *Assistant) EmitStatus() {
 
 // DisplayHints returns the current UI display preferences.
 func (a *Assistant) DisplayHints() ui.DisplayHints {
+	display := a.resolved.config.Features.Display
 	return ui.DisplayHints{
-		Verbose: a.toggles.verbose,
-		Auto:    a.toggles.auto,
+		Plain:    !display.RenderMarkdown(),
+		MaxWidth: display.MaxWidth(),
+		Verbose:  a.toggles.verbose,
+		Auto:     a.toggles.auto,
 	}
 }
 

@@ -2,6 +2,7 @@ package headless_test
 
 import (
 	"context"
+	"os"
 	"testing"
 	"time"
 
@@ -10,7 +11,7 @@ import (
 )
 
 func TestHeadlessNeverApproves(t *testing.T) {
-	h := headless.New()
+	h := headless.New(os.Stdout, nil)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)

@@ -105,7 +105,7 @@ aura --override model.context=200000 run "large context task"
 
 Two sections are supported:
 
-- `features.*` — all 14 feature sub-structs (~80 fields): tools, compaction, guardrail, sandbox, thinking, vision, etc.
+- `features.*` — feature settings including display, tools, compaction, guardrail, sandbox, thinking and vision.
 - `model.*` — name, provider, think, context, generation params (temperature, top_p, etc.)
 
 Unknown fields produce a clear error at startup. Zero values work correctly for fields where zero is valid; for example, `features.tools.token_budget=0` disables the token budget instead of being treated as unset.

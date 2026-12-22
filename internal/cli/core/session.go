@@ -226,32 +226,24 @@ func InteractiveUI(flags Flags) (ui.UI, error) {
 		folder.New(file.New(historyPath).Dir()).Create()
 	}
 
+	terminal, log := outputs(flags)
 	if flags.Simple {
-		// Text and readline redraws must reach the terminal in program order: with --output,
-		// os.Stdout is the mirror's asynchronous pipe, so text goes through the synchronous writer.
-		out, terminal := io.Writer(os.Stdout), os.Stdout
-
-		if flags.Mirror != nil {
-			out, terminal = flags.Mirror.Stdout(), flags.Mirror.OrigStdout()
-		}
-
-		return simple.New(ui.Status{Agent: flags.Agent}, historyPath, out, terminal), nil
+		return simple.New(ui.Status{Agent: flags.Agent}, historyPath, terminal, log), nil
 	}
 
-	var output *os.File
-	var transcript io.Writer
+	return tui.New(ui.Status{Agent: flags.Agent}, historyPath, terminal, log), nil
+}
 
+func outputs(flags Flags) (*os.File, io.Writer) {
 	if flags.Mirror != nil {
-		output = flags.Mirror.OrigStdout()
-		transcript = flags.Mirror
+		return flags.Mirror.OrigStdout(), flags.Mirror
 	}
-
-	return tui.New(ui.Status{Agent: flags.Agent}, historyPath, output, transcript), nil
+	return os.Stdout, nil
 }
 
 // HeadlessUI creates a headless UI for non-interactive commands.
-func HeadlessUI(_ Flags) (ui.UI, error) {
-	return headless.New(), nil
+func HeadlessUI(flags Flags) (ui.UI, error) {
+	return headless.New(outputs(flags)), nil
 }
 
 // NewAssistant creates a configured assistant with slash commands wired.

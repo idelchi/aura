@@ -13,6 +13,7 @@ import (
 // Each YAML file uses a top-level key matching a feature name (compaction, title, thinking, vision, tools).
 // YAML tags match the keys used in feature files and agent frontmatter overrides.
 type Features struct {
+	Display       Display        `yaml:"display"`
 	Compaction    Compaction     `yaml:"compaction"`
 	Title         Title          `yaml:"title"`
 	Thinking      Thinking       `yaml:"thinking"`
@@ -39,6 +40,10 @@ type featureDef struct {
 // featureRegistry maps YAML top-level keys to their decode and apply-defaults functions.
 // Adding a new feature requires one entry here (plus the struct field above).
 var featureRegistry = map[string]featureDef{
+	"display": {
+		decode: func(f *Features, n *yaml.Node) error { return n.Load(&f.Display, yaml.WithKnownFields()) },
+		apply:  func(f *Features) error { return f.Display.ValidateResolved() },
+	},
 	"compaction": {
 		decode: func(f *Features, n *yaml.Node) error { return n.Load(&f.Compaction, yaml.WithKnownFields()) },
 		apply:  func(f *Features) error { return f.Compaction.ApplyDefaults() },
@@ -110,6 +115,9 @@ func (f *Features) MergeFrom(overlay Features) error {
 
 // ValidateResolved checks semantic feature constraints after defaults and overlays.
 func (f Features) ValidateResolved() error {
+	if err := f.Display.ValidateResolved(); err != nil {
+		return err
+	}
 	if err := f.Compaction.ValidateResolved(); err != nil {
 		return err
 	}

@@ -11,8 +11,8 @@ Aura supports four UI backends, all consuming the same event protocol from the b
 | UI           | Flag          | Input                    | Features                                                              |
 | ------------ | ------------- | ------------------------ | --------------------------------------------------------------------- |
 | **TUI**      | default       | Interactive (Bubble Tea) | Full keybindings, text selection, status bar, spinner, picker overlay |
-| **Simple**   | `--simple`    | Interactive (readline)   | History file, basic streaming                                         |
-| **Headless** | _(automatic)_ | None (stdout only)       | Pure output, used for `aura run`, `aura tools`                        |
+| **Simple**   | `--simple`    | Interactive (readline)   | History file, streaming Markdown                                         |
+| **Headless** | _(automatic)_ | None (stdout only)       | Terminal or pipe output for runs and tasks                        |
 | **Web**      | `aura web`    | Browser (SSE + htmx)     | Browser-based chat, session persistence, Markdown rendering           |
 
 ## Startup Spinner
@@ -67,7 +67,7 @@ outcome. In the simple interface, activity appears in the readline prompt withou
 | User messages       | Blue (#39)        | Bold                                                                                  |
 | Assistant messages  | Orange (#214)     | Bold                                                                                  |
 | Thinking content    | Gray (#246)       | Italic, with a separate bold italic `Thinking` heading                                 |
-| Content             | Light gray (#252) | Normal                                                                                |
+| Content             | Terminal default  | Markdown                                                                                |
 | Tool calls          | Blue (#74)        | Normal, with hanging indentation for wrapped arguments                                 |
 | Tool pending        | Gray (#243)       | Normal                                                                                |
 | Tool results        | Gray (#244)       | Normal; Read uses Chroma syntax highlighting, Rg highlights matches in magenta           |
@@ -81,13 +81,22 @@ outcome. In the simple interface, activity appears in the readline prompt withou
 
 ## Chat Rendering
 
+Terminal replies render headings, emphasis, lists, links, tables and highlighted code blocks. Thinking uses subdued,
+word-wrapped text. Only words wider than the available space need hard breaks. Below 20 columns, replies show the
+source instead. [Display settings](../configuration/features.md#terminal-display) control Markdown and reading width.
+
+The TUI reflows the conversation when resized. Simple and headless output leave scrollback in place and pick up the new
+width on the next text update. They hold back an unfinished word and can redraw the active reply as Markdown arrives.
+Pipes, redirected output and `--output` keep the original Markdown without terminal wrapping or redraws.
+
+In the full TUI:
+
 - **User messages**: `"You: "` prefix + content
 - **Assistant messages**: Parts in order, with one blank line between blocks. Content has an `Aura:` prefix;
   thinking has its own heading. Tool results stay with their call and never share a line with subsequent thinking.
 - **Tool calls**: 4-state lifecycle — `○` Pending (dimmed), spinner Running, `✓` Complete (with result), `✗` Error. All tool calls from a single LLM response are registered upfront as Pending before sequential execution begins
 - **DisplayOnly**: Rendered as notice text (never sent to the LLM)
 - **Bookmark**: Rendered as `--- label ---` divider line
-- Text wrapping: ANSI-aware word wrapping to terminal width
 
 ## Transcript Logging
 

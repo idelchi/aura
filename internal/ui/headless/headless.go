@@ -4,6 +4,7 @@ package headless
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -11,7 +12,6 @@ import (
 	"github.com/fatih/color"
 
 	"github.com/idelchi/aura/internal/ui"
-	"github.com/idelchi/aura/pkg/llm/part"
 	"github.com/idelchi/aura/pkg/llm/roles"
 )
 
@@ -19,7 +19,9 @@ import (
 type Headless struct {
 	events         chan ui.Event
 	status         ui.Status
-	verbose        bool
+	hints          ui.DisplayHints
+	out            io.Writer
+	stream         *ui.Stream
 	welcomed       bool
 	tracker        ui.PartTracker
 	lastErrorShown bool // Prevents double-display between MessageFinalized and AssistantDone
@@ -28,9 +30,12 @@ type Headless struct {
 }
 
 // New creates a new Headless UI.
-func New() *Headless {
+func New(terminal *os.File, log io.Writer) *Headless {
+	out, stream := ui.Output(terminal, log)
 	return &Headless{
 		events: make(chan ui.Event, 100),
+		out:    out,
+		stream: stream,
 	}
 }
 
@@ -56,10 +61,11 @@ func (h *Headless) SetWorkdir(_ string) {}
 
 // Run consumes events and prints to stdout until context is cancelled.
 func (h *Headless) Run(ctx context.Context) error {
+	defer h.stream.Finish()
+	defer h.stopSpinnerTimer()
 	for {
 		select {
 		case <-ctx.Done():
-			h.stopSpinnerTimer()
 			ui.DrainEvents(h.events)
 
 			return ctx.Err()
@@ -90,24 +96,26 @@ func (h *Headless) processEvent(event ui.Event) {
 		h.stopSpinnerTimer()
 	}
 
+	h.stream.Before(event)
+
 	switch e := event.(type) {
 	case ui.MessageAdded:
 		h.handleMessageAdded(e)
 	case ui.MessageStarted:
 		h.tracker.Reset()
 	case ui.MessagePartAdded:
-		h.handleMessagePartAdded(e)
+		h.stream.Render(h.out, h.tracker.Added(e.Part), e.Part, h.hints, h.status.AssistantPrompt())
 	case ui.MessagePartUpdated:
-		h.handleMessagePartUpdated(e)
+		h.stream.Render(h.out, h.tracker.Updated(e.Part), e.Part, h.hints, h.status.AssistantPrompt())
 	case ui.MessageFinalized:
 		h.tracker.Reset()
 
 		if e.Message.Error != nil {
-			ui.ErrorStyle.Printf("\nError: %v\n", e.Message.Error)
+			ui.ErrorStyle.Fprintf(h.out, "\nError: %v\n", e.Message.Error)
 
 			h.lastErrorShown = true
 		} else {
-			fmt.Println()
+			fmt.Fprintln(h.out)
 
 			h.lastErrorShown = false
 		}
@@ -116,8 +124,8 @@ func (h *Headless) processEvent(event ui.Event) {
 
 		// Print welcome message on first status change
 		if !h.welcomed {
-			fmt.Println(h.status.WelcomeInfo())
-			fmt.Println()
+			fmt.Fprintln(h.out, h.status.WelcomeInfo())
+			fmt.Fprintln(h.out)
 
 			h.welcomed = true
 		}
@@ -146,12 +154,12 @@ func (h *Headless) processEvent(event ui.Event) {
 			break
 		}
 
+		h.stream.Finish()
 		h.lastStatus = header
 
-		line := strings.Repeat("-", len(header))
-		ui.ThinkingStyle.Printf("\n%s\n%s\n%s\n", line, header, line)
+		ui.ThinkingStyle.Fprintf(h.out, "\n%s\n", header)
 	case ui.DisplayHintsChanged:
-		h.verbose = e.Hints.Verbose
+		h.hints = e.Hints
 	case ui.WaitingForInput:
 		// No-op for headless
 	case ui.UserMessagesProcessed:
@@ -176,9 +184,9 @@ func (h *Headless) processEvent(event ui.Event) {
 		h.stopSpinnerTimer()
 		fmt.Fprintf(color.Error, "  %s\n", e.Line)
 	case ui.PickerOpen:
-		fmt.Print(e.Display())
+		fmt.Fprint(h.out, e.Display())
 	case ui.SyntheticInjected:
-		ui.SyntheticStyle.Printf("\n%s\n%s\n", e.Header, e.Content)
+		ui.SyntheticStyle.Fprintf(h.out, "\n%s\n%s\n", e.Header, e.Content)
 	case ui.CommandResult:
 		h.handleCommandResult(e)
 	case ui.AssistantDone:
@@ -186,10 +194,10 @@ func (h *Headless) processEvent(event ui.Event) {
 	case ui.ToolConfirmRequired:
 		// Nobody can approve in a headless run: deny, visibly. Use --auto or an
 		// auto policy pattern to let such calls run without approval.
-		ui.ErrorStyle.Printf("Denied %s (confirmation required; non-interactive run)\n", e.ToolName)
+		ui.ErrorStyle.Fprintf(h.out, "Denied %s (confirmation required; non-interactive run)\n", e.ToolName)
 		e.Response <- ui.ConfirmDeny
 	case ui.AskRequired:
-		ui.ErrorStyle.Printf("Dismissed question (non-interactive run): %s\n", e.Question)
+		ui.ErrorStyle.Fprintf(h.out, "Dismissed question (non-interactive run): %s\n", e.Question)
 		e.Response <- ""
 	case ui.Flush:
 		close(e.Done)
@@ -198,53 +206,39 @@ func (h *Headless) processEvent(event ui.Event) {
 
 func (h *Headless) handleMessageAdded(e ui.MessageAdded) {
 	if e.Message.IsBookmark() {
-		fmt.Printf("\n--- %s ---\n", strings.TrimSpace(e.Message.Content))
+		fmt.Fprintf(h.out, "\n--- %s ---\n", strings.TrimSpace(e.Message.Content))
 
 		return
 	}
 
 	if e.Message.IsDisplayOnly() {
-		ui.SyntheticStyle.Printf("\n%s\n", strings.TrimSpace(e.Message.Content))
+		ui.SyntheticStyle.Fprintf(h.out, "\n%s\n", strings.TrimSpace(e.Message.Content))
 
 		return
 	}
 
 	if e.Message.Role == roles.User {
-		ui.UserStyle.Printf("%s%s\n", h.status.UserPrompt(), strings.TrimSpace(e.Message.Content))
+		ui.UserStyle.Fprintf(h.out, "%s%s\n", h.status.UserPrompt(), strings.TrimSpace(e.Message.Content))
 	}
-}
-
-func (h *Headless) handleMessagePartAdded(e ui.MessagePartAdded) {
-	delta := h.tracker.Added(e.Part)
-	if e.Part.Type == part.Tool && delta.SectionBreak {
-		// Pending tools print nothing yet, but consume the part transition.
-		// End preceding prose before the later Running event prints its header.
-		fmt.Println()
-	}
-	ui.RenderPartAdded(os.Stdout, delta, e.Part, h.verbose, h.status.AssistantPrompt())
-}
-
-func (h *Headless) handleMessagePartUpdated(e ui.MessagePartUpdated) {
-	ui.RenderPartUpdated(os.Stdout, h.tracker.Updated(e.Part), e.Part, h.verbose, h.status.AssistantPrompt())
 }
 
 func (h *Headless) handleCommandResult(e ui.CommandResult) {
 	if e.Command != "" {
-		ui.UserStyle.Printf("%s%s\n", h.status.UserPrompt(), e.Command)
+		ui.UserStyle.Fprintf(h.out, "%s%s\n", h.status.UserPrompt(), e.Command)
 	}
 
 	if e.Error != nil {
-		ui.ErrorStyle.Printf("Error: %v\n", e.Error)
+		ui.ErrorStyle.Fprintf(h.out, "Error: %v\n", e.Error)
 	} else if e.Message != "" {
-		fmt.Println(strings.TrimSpace(e.Message))
+		fmt.Fprintln(h.out, strings.TrimSpace(e.Message))
 	}
 }
 
 func (h *Headless) handleAssistantDone(e ui.AssistantDone) {
 	if e.Cancelled {
-		fmt.Println("\n(cancelled)")
+		fmt.Fprintln(h.out, "\n(cancelled)")
 	} else if e.Error != nil && !h.lastErrorShown {
-		ui.ErrorStyle.Printf("\nError: %v\n", e.Error)
+		ui.ErrorStyle.Fprintf(h.out, "\nError: %v\n", e.Error)
 	}
 
 	h.lastErrorShown = false

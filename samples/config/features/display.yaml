@@ -1,0 +1,4 @@
+# Terminal output for assistant messages. Logs keep the Markdown source.
+display:
+  markdown: true # false shows the source with word wrapping
+  width: 0       # terminal columns, or set a narrower limit

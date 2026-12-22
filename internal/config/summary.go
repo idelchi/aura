@@ -175,6 +175,7 @@ func (f Features) SummaryDisplay() string {
 		kv("enabled", strconv.FormatBool(f.Sandbox.IsEnabled())),
 	)
 
+	write("display", kv("markdown", strconv.FormatBool(f.Display.RenderMarkdown())), kv("width", strconv.Itoa(f.Display.MaxWidth())))
 	write("snapshot", kv("disabled", strconv.FormatBool(f.Snapshot.IsDisabled())))
 
 	// plugins
