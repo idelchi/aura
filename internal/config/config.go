@@ -502,6 +502,11 @@ func (c Config) Tools(agent, mode string, rt *Runtime) (tool.Tools, tool.Tools, 
 	for _, t := range all {
 		name := t.Name()
 
+		if wildcard.MatchAny(name, c.Features.ToolExecution.Eager...) {
+			eager = append(eager, t)
+			continue
+		}
+
 		// Check built-in deferred patterns.
 		if wildcard.MatchAny(name, c.Features.ToolExecution.Deferred...) {
 			deferred = append(deferred, t)

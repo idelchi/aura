@@ -325,7 +325,7 @@ Each layer further restricts the set from the previous:
 3. **Mode** — same fields in mode frontmatter.
 4. **Task** — same fields in task definitions.
 5. **Opt-in exclusion** — opt-in tools are dropped unless explicitly named at any prior layer.
-6. **Deferred split** — tools matching `deferred` patterns are removed from the active set and listed in the system prompt instead.
+6. **Deferred split** — list deferred tools in the prompt index. Matching `eager` patterns take precedence.
 
 ### `opt_in` vs `disabled`
 
@@ -424,7 +424,10 @@ Plugin tools are also opt-in via `opt_in: true` in `plugin.yaml`.
 ## Deferred Tools
 
 Use `tools.deferred` for built-ins, plugins or individual MCP tools. Set `deferred: true` on an MCP server to defer
-all its tools. Both settings apply after filtering. Keep frequently used tools direct by leaving them out of both.
+all its tools. Use `tools.eager` to give matching tools their own schemas even when either setting defers them.
+Both lists accept globs. The eager list only affects tools already allowed by the filters and opt-in rules.
+For a model that struggles to fill the generic `CallTool.arguments` object, set `features.tools.eager: ['*']`
+on its agent. This trades a larger fixed prompt for direct calls.
 
 ```yaml
 tools:

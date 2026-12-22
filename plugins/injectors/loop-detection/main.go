@@ -60,22 +60,45 @@ func AfterToolExecution(_ context.Context, ctx sdk.AfterToolContext) (sdk.Result
 	}, nil
 }
 
-// BeforeChat ends repeated attempts to use tools removed from this turn.
-// Availability is supplied by Aura; plugin policy does not parse error prose.
+// BeforeChat distinguishes an explicit availability policy from a recoverable failure loop.
 func BeforeChat(_ context.Context, ctx sdk.BeforeChatContext) (sdk.Result, error) {
+	if unavailable(ctx) {
+		return sdk.Result{Stop: "repeated requests for unavailable tools"}, nil
+	}
+
+	limit, _ := ctx.PluginConfig["failure_limit"].(int)
+	n := len(ctx.ToolHistory)
+	if limit < 2 || n < limit {
+		return sdk.Result{}, nil
+	}
+	last := ctx.ToolHistory[n-1]
+	if last.Error == "" {
+		return sdk.Result{}, nil
+	}
+	for _, call := range ctx.ToolHistory[n-limit : n-1] {
+		if call.Name != last.Name || call.ArgsJSON != last.ArgsJSON || call.Error != last.Error || call.Result != last.Result {
+			return sdk.Result{}, nil
+		}
+	}
+	return sdk.Result{Request: &sdk.RequestModification{
+		Exhausted: fmt.Sprintf("%s failed identically %d times", last.Name, limit),
+	}}, nil
+}
+
+func unavailable(ctx sdk.BeforeChatContext) bool {
 	limit, ok := ctx.PluginConfig["unavailable_limit"].(int)
 	if !ok || limit <= 0 || len(ctx.ToolHistory) < limit {
-		return sdk.Result{}, nil
+		return false
 	}
 	for _, call := range ctx.ToolHistory[len(ctx.ToolHistory)-limit:] {
 		if call.Error == "" {
-			return sdk.Result{}, nil
+			return false
 		}
 		for _, name := range ctx.AvailableTools {
 			if name == call.Name {
-				return sdk.Result{}, nil
+				return false
 			}
 		}
 	}
-	return sdk.Result{Stop: "repeated requests for unavailable tools"}, nil
+	return true
 }

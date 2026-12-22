@@ -213,6 +213,7 @@ tools:
     deny: [] # tool/Bash patterns hard-blocked
   opt_in: [] # tools hidden unless explicitly named
   deferred: [] # tool patterns exposed through LoadTools and CallTool
+  eager: [] # override tool or MCP deferral by name or glob after filtering
 ```
 {% endraw %}
 

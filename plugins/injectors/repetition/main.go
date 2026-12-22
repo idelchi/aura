@@ -32,11 +32,15 @@ func OnStream(_ context.Context, ctx sdk.StreamContext) (sdk.StreamResult, error
 
 // repeats finds candidate periods by looking for the final bytes earlier in
 // the block. A shifted comparison verifies the whole run, including short
-// periods that overlap the search key. Ignore whitespace and decoration.
+// periods that overlap the search key. Ignore decorative separators.
 func repeats(text string, copies, minimum int) bool {
 	n := len(text)
 	if n < minimum || n < copies {
 		return false
+	}
+	// Whitespace tokens can encode many blank lines in a single delta.
+	if strings.TrimSpace(text[n-max(minimum, copies):]) == "" {
+		return true
 	}
 	last := n - min(16, n/2)
 	key := text[last:]

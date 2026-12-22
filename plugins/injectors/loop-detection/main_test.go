@@ -85,3 +85,32 @@ func TestToolWindow(t *testing.T) {
 		}
 	}
 }
+
+func TestFailedAttempts(t *testing.T) {
+	bad := sdk.ToolCall{Name: "Read", ArgsJSON: "{}", Error: "missing path"}
+	ctx := sdk.BeforeChatContext{}
+	ctx.PluginConfig = map[string]any{"failure_limit": 3}
+	for _, tc := range []struct {
+		name      string
+		middle    sdk.ToolCall
+		exhausted bool
+	}{
+		{"identical", bad, true},
+		{"different input", sdk.ToolCall{Name: "Read", ArgsJSON: `{"limit":1}`, Error: bad.Error}, false},
+		{"different result", sdk.ToolCall{Name: "Read", ArgsJSON: "{}", Error: bad.Error, Result: "partial"}, false},
+		{"success", sdk.ToolCall{Name: "Read", ArgsJSON: "{}"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx.ToolHistory = []sdk.ToolCall{bad, tc.middle, bad}
+			got, err := BeforeChat(t.Context(), ctx)
+			if err != nil || got.Stop != "" || (got.Request != nil && got.Request.Exhausted != "") != tc.exhausted {
+				t.Fatalf("result=%+v err=%v", got, err)
+			}
+		})
+	}
+	ctx.ToolHistory = []sdk.ToolCall{bad, bad, bad}
+	ctx.PluginConfig["failure_limit"] = 0
+	if got, _ := BeforeChat(t.Context(), ctx); got.Request != nil {
+		t.Fatal("disabled limit fired")
+	}
+}

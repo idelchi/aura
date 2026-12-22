@@ -10,6 +10,9 @@ import (
 // ErrPolicyStopped identifies an opt-in plugin ending a turn without completion.
 var ErrPolicyStopped = errors.New("plugin policy stopped the turn")
 
+// Only exhausted recovery can be handed off. An explicit policy stop is final.
+var errRecoveryExhausted = fmt.Errorf("%w: recovery exhausted", ErrPolicyStopped)
+
 // injectionStop applies explicit policy stops before any pending side effects.
 func injectionStop(injections []injector.Injection) error {
 	for _, inj := range injections {

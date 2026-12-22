@@ -67,7 +67,7 @@ func TestStreamRecovery(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 			defer cancel()
 			err = a.ProcessInput(ctx, "run")
-			if repeat && !errors.Is(err, errStreamExhausted) || !repeat && err != nil || requests.Load() != 4 {
+			if repeat && !errors.Is(err, errRecoveryExhausted) || !repeat && err != nil || requests.Load() != 4 {
 				t.Fatalf("requests=%d err=%v", requests.Load(), err)
 			}
 			select {
@@ -132,7 +132,7 @@ func TestStreamStopIsFinal(t *testing.T) {
 		return sdk.StreamResult{Stop: "stop now", Exhausted: "no attempts left"}, nil
 	}}
 	err := review.observe("pending", "", true)
-	if !errors.Is(err, ErrPolicyStopped) || errors.Is(err, errStreamExhausted) {
+	if !errors.Is(err, ErrPolicyStopped) || errors.Is(err, errRecoveryExhausted) {
 		t.Fatalf("unexpected recovery on explicit stop: %v", err)
 	}
 }

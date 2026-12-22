@@ -150,7 +150,7 @@ Runtime variables:
 | `.Response.Content` | Runtime | Final text of the most recent model turn |
 | `.Response.Agent` | Runtime | Last agent to attempt the response |
 | `.Response.Tools` | Runtime | Successful calls by tool name during the most recent turn |
-| `.Response.Exhausted` | Runtime | An optional prompt exhausted stream recovery without an answer |
+| `.Response.Exhausted` | Runtime | An optional prompt exhausted recovery without an answer |
 | `.Item`      | Foreach only | Current line content               |
 | `.Index`     | Foreach only | Zero-based iteration index         |
 | `.Total`     | Foreach only | Total number of items              |
@@ -244,7 +244,7 @@ Counts use the target name for deferred calls and count a top-level batch as `Ba
 before a recovery handoff. They exclude arguments and results. A successful shell call alone cannot establish what
 was tested.
 
-A task prompt can start with `/optional [agent]` on its own line. If a stream injector exhausts its retries, the
+A task prompt can start with `/optional [agent]` on its own line. If a stream or tool loop exhausts recovery, the
 named agent takes over the pending reply in the same conversation and mode. Completed tools stay in history.
 The backup stays selected for that session until you switch agents. Without a backup, or if the backup also exhausts
 recovery, the task continues with empty `.Response.Content` and `.Response.Exhausted` set to true. Earlier edits remain

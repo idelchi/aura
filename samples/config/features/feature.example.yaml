@@ -127,6 +127,7 @@ tools:
     - WebSearch
     - Write
     - Task
+  eager: []                      # keep matching tools direct even when deferred below or by an MCP server
   deferred:                      # glob patterns for tools excluded from request, listed in prompt index instead
     - mcp__*                     # LoadTools shows schemas. CallTool invokes a deferred tool.
   parallel:                      # enable parallel tool execution (nil = true; set false to force sequential)

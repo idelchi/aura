@@ -101,6 +101,8 @@ type ToolExecution struct {
 	// Deferred lists tool name patterns excluded from request.Tools and listed in a
 	// lightweight index. LoadTools describes them and CallTool invokes them.
 	Deferred []string `yaml:"deferred"`
+	// Eager overrides deferral for already visible tools, including tools from deferred MCP servers.
+	Eager []string `yaml:"eager"`
 	// WebFetchMaxBodySize is the maximum response body size in bytes for the WebFetch tool.
 	WebFetchMaxBodySize int64 `yaml:"webfetch_max_body_size"`
 	// Parallel enables concurrent execution of independent tool calls within a single LLM turn.

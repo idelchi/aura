@@ -239,6 +239,36 @@ type turnOptions struct {
 	backup   string
 }
 
+// recoverTurn hands off only an exhausted optional prompt. Explicit policy stops are final.
+func (a *Assistant) recoverTurn(ctx context.Context, opts *turnOptions, err error) (bool, error) {
+	a.builder.FinalizeAssistant()
+	if !opts.optional || !errors.Is(err, errRecoveryExhausted) {
+		return false, err
+	}
+	if ctx.Err() != nil {
+		return false, ctx.Err()
+	}
+
+	previous := a.agent.Name
+	reason := strings.TrimPrefix(err.Error(), errRecoveryExhausted.Error()+": ")
+	if opts.backup == "" || strings.EqualFold(previous, opts.backup) {
+		a.recordResponse(TurnResponse{Agent: previous, Exhausted: true})
+		a.send(ui.CommandResult{Level: ui.LevelWarn, Message: fmt.Sprintf("Skipping optional reply from %s (%s)", previous, reason)})
+		return false, nil
+	}
+
+	// Continue the pending reply in place. Replaying the prompt could
+	// duplicate completed tools. Keep the active mode across the switch.
+	if err := a.switchForRecovery(opts.backup); err != nil {
+		return false, fmt.Errorf("switching to recovery agent %q: %w", opts.backup, err)
+	}
+	opts.backup = ""
+	a.loop.agentStart = len(a.loop.toolHistory)
+	a.send(ui.CommandResult{Level: ui.LevelWarn, Message: fmt.Sprintf("%s exhausted recovery (%s), continuing with %s", previous, reason, a.agent.Name)})
+	a.builder.StartAssistant()
+	return true, nil
+}
+
 func (a *Assistant) processInputs(ctx context.Context, inputs []ui.UserInput, opts turnOptions) error {
 	a.ClearResponse()
 	a.send(ui.SpinnerMessage{Text: "Preparing..."})
@@ -374,6 +404,20 @@ func (a *Assistant) processInputs(ctx context.Context, inputs []ui.UserInput, op
 			return err
 		}
 
+		for _, inj := range beforeChatInjections {
+			if inj.Request != nil && inj.Request.Exhausted != "" {
+				retry, err := a.recoverTurn(ctx, &opts, fmt.Errorf("%w: %s: %s", errRecoveryExhausted, inj.Name, inj.Request.Exhausted))
+				if !retry {
+					return err
+				}
+				skipIterationIncrement = true
+				break
+			}
+		}
+		if skipIterationIncrement {
+			continue
+		}
+
 		a.injectMessages(injector.Bases(beforeChatInjections))
 
 		// Process request modifications.
@@ -427,29 +471,10 @@ func (a *Assistant) processInputs(ctx context.Context, inputs []ui.UserInput, op
 		}
 
 		if errors.Is(err, ErrPolicyStopped) {
-			a.builder.FinalizeAssistant()
-			if !opts.optional || !errors.Is(err, errStreamExhausted) {
+			retry, err := a.recoverTurn(ctx, &opts, err)
+			if !retry {
 				return err
 			}
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-
-			previous := a.agent.Name
-			if opts.backup == "" || strings.EqualFold(previous, opts.backup) {
-				a.recordResponse(TurnResponse{Agent: previous, Exhausted: true})
-				a.send(ui.CommandResult{Level: ui.LevelWarn, Message: fmt.Sprintf("Skipping optional reply from %s after stream retries ran out", previous)})
-				return nil
-			}
-
-			// Continue the pending reply in place. Replaying the prompt could
-			// duplicate completed tools. Keep the active mode across the switch.
-			if err := a.switchForRecovery(opts.backup); err != nil {
-				return fmt.Errorf("switching to recovery agent %q: %w", opts.backup, err)
-			}
-			opts.backup = ""
-			a.send(ui.CommandResult{Level: ui.LevelWarn, Message: fmt.Sprintf("%s exhausted recovery, continuing with %s", previous, a.agent.Name)})
-			a.builder.StartAssistant()
 			skipIterationIncrement = true
 			continue
 		}
@@ -785,7 +810,7 @@ func (a *Assistant) ProcessInput(ctx context.Context, input string) error {
 	return a.runTurn(ctx, []ui.UserInput{{Kind: ui.InputPrompt, Text: input}}, turnOptions{})
 }
 
-// ProcessOptional runs a task prompt as text. Only a stream injector exhausting
+// ProcessOptional runs a task prompt as text. Only an injector exhausting
 // recovery permits a backup or a missing answer. Other errors remain fatal.
 func (a *Assistant) ProcessOptional(ctx context.Context, prompt, backup string) error {
 	if backup != "" && a.cfg.Agents.Get(backup) == nil {

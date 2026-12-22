@@ -35,8 +35,10 @@ import (
 )
 
 // preparedCall holds the result of Phase A (pre-flight) for a single tool call.
-// Tools that pass all gates land here; denied tools are committed immediately during pre-flight.
+// Keep validation failures in order alongside executable calls for the loop injectors.
 type preparedCall struct {
+	invalid    error           // argument or tool lookup error; never dispatched
+	ephemeral  string          // short-lived availability diagnostic
 	tc         call.Call       // original tool call (possibly with plugin-modified args)
 	tool       tool.Tool       // resolved tool instance
 	execCtx    context.Context // context with workdir, SDK context, filetime tracker
@@ -142,15 +144,13 @@ func (a *Assistant) executeTools(ctx context.Context, toolCalls []call.Call) {
 			}
 
 			debug.Log("[tool] %s error: %s", tc.Name, msg)
-			a.builder.CompleteToolCall(ctx, tc.ID, "", err)
-			a.builder.AddEphemeralToolResult(ctx, tc.Name, tc.ID, msg, 0)
+			prepared = append(prepared, preparedCall{tc: tc, invalid: err, ephemeral: msg})
 
 			continue
 		}
 
 		if err := a.loop.checkTool(t); err != nil {
-			a.builder.CompleteToolCall(ctx, tc.ID, "", err)
-			a.builder.AddEphemeralToolResult(ctx, tc.Name, tc.ID, err.Error(), 0)
+			prepared = append(prepared, preparedCall{tc: tc, invalid: err, ephemeral: err.Error()})
 			continue
 		}
 
@@ -159,8 +159,8 @@ func (a *Assistant) executeTools(ctx context.Context, toolCalls []call.Call) {
 		t, tc.Arguments, err = loadtools.Prepare(configured, tc.Arguments, tc.Name != toolCalls[i].Name)
 		if err != nil {
 			debug.Log("[tool] %s invalid arguments: %v", tc.Name, err)
-			a.builder.CompleteToolCall(ctx, tc.ID, "", err)
-			a.builder.AddToolResult(ctx, tc.Name, tc.ID, err.Error(), 0)
+			tc.Arguments = original
+			prepared = append(prepared, preparedCall{tc: tc, invalid: err})
 			continue
 		}
 		if note := configured.Schema().NormalizationNotes(original, tc.Arguments); note != "" {
@@ -197,8 +197,8 @@ func (a *Assistant) executeTools(ctx context.Context, toolCalls []call.Call) {
 			if err != nil {
 				err = fmt.Errorf("plugin produced invalid arguments: %w", err)
 				debug.Log("[tool] %v", err)
-				a.builder.CompleteToolCall(ctx, tc.ID, "", err)
-				a.builder.AddToolResult(ctx, tc.Name, tc.ID, err.Error(), 0)
+				tc.Arguments = original
+				prepared = append(prepared, preparedCall{tc: tc, invalid: err})
 				continue
 			}
 			if note := configured.Schema().NormalizationNotes(original, tc.Arguments); note != "" {
@@ -209,8 +209,7 @@ func (a *Assistant) executeTools(ctx context.Context, toolCalls []call.Call) {
 		}
 
 		if err := a.loop.checkTool(t); err != nil {
-			a.builder.CompleteToolCall(ctx, tc.ID, "", err)
-			a.builder.AddEphemeralToolResult(ctx, tc.Name, tc.ID, err.Error(), 0)
+			prepared = append(prepared, preparedCall{tc: tc, invalid: err, ephemeral: err.Error()})
 			continue
 		}
 
@@ -395,6 +394,21 @@ func (a *Assistant) executeTools(ctx context.Context, toolCalls []call.Call) {
 		tc := pc.tc
 		t := pc.tool
 
+		if pc.invalid != nil {
+			a.builder.CompleteToolCall(ctx, tc.ID, "", pc.invalid)
+			msg := pc.invalid.Error()
+			if pc.ephemeral != "" {
+				msg = pc.ephemeral
+				a.builder.AddEphemeralToolResult(ctx, tc.Name, tc.ID, msg, 0)
+			} else {
+				a.builder.AddToolResult(ctx, tc.Name, tc.ID, msg, 0)
+			}
+			a.session.stats.RecordToolError(tc.Name)
+			a.Track(tc.Name, tc.Arguments, msg, pc.invalid.Error(), 0)
+			a.injectMessages(injector.Bases(a.tools.injectors.RunAfterTool(ctx, a.InjectorState())))
+			continue
+		}
+
 		// Setup errors are infrastructure problems the LLM cannot fix — route to user.
 		if se, ok := errors.AsType[*tools.SetupError](res.err); ok {
 			debug.Log("[tool] %s setup error in %v: %v", tc.Name, res.duration, se.Err)
@@ -529,6 +543,9 @@ func (a *Assistant) visionRoute() vision.Route {
 // executeOne runs a single tool (sandbox or direct) and returns the result.
 // Only touches thread-safe components — safe for concurrent use in Phase B goroutines.
 func (a *Assistant) executeOne(ctx context.Context, pc preparedCall) execResult {
+	if pc.invalid != nil {
+		return execResult{}
+	}
 	a.send(ui.SpinnerMessage{Text: pc.tc.Name + " running…"})
 
 	streamCtx := tool.WithStreamCallback(pc.execCtx, func(line string) {

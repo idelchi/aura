@@ -74,6 +74,8 @@ type ErrorModification struct {
 // RequestModification controls the chat request before it is sent.
 // Only processed for BeforeChat timing.
 type RequestModification struct {
+	// Exhausted ends recovery before dispatch. An optional prompt can hand off to its backup.
+	Exhausted string
 	// AppendSystem, if non-nil, appends text to the system prompt for this turn only (not persisted).
 	AppendSystem *string
 	// Skip prevents chat() from being called — the turn ends immediately.

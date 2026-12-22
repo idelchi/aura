@@ -205,6 +205,12 @@ invoke unavailable tools. The [loop detector](https://github.com/idelchi/aura/tr
 checks for unchanged results before warning. Its `windows` map overrides the default `window` per tool. Opting into
 `disable_tool` counts repeated successful requests even when their results differ.
 
+Rejected arguments and unavailable tools enter tool history as failures without spending execution budgets.
+After six identical consecutive failures, `loop-detection` signals `RequestModification.Exhausted` in `BeforeChat`.
+Set `failure_limit: 0` for warnings only. An [optional task prompt](../commands/task.md#handing-work-between-sessions)
+can hand off to a backup. The backup sees the conversation and starts its own tool history for injectors.
+Turn-wide receipts, successful tool counts and restrictions survive the switch.
+
 Every hook receives a base `sdk.Context` with runtime state (agent, mode, tokens, model info, session stats, tool history) plus timing-specific fields:
 
 | Context                   | Extra Fields                                                                                  |
@@ -333,7 +339,7 @@ The repository includes plugin source under `plugins/` (not installed by `aura i
 | `empty-response`          | AfterResponse      | Handles empty LLM responses                        |
 | `done-reminder`           | AfterResponse      | Reminds LLM to call Done when stopping             |
 | `repetition`              | OnStream           | Retries reasoning stuck in an exact cycle          |
-| `loop-detection`          | AfterToolExecution | Detects repeated identical tool calls              |
+| `loop-detection`          | AfterToolExecution, BeforeChat | Warns on repeated calls and bounds identical failures              |
 | `failure-circuit-breaker` | AfterToolExecution | Warns after consecutive failures (default 3)       |
 
 **Diagnostics:**

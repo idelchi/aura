@@ -1,6 +1,7 @@
 description: "Detects consecutive identical tool calls"
 config:
   unavailable_limit: 0 # Positive opts into stopping consecutive unavailable-tool attempts.
+  failure_limit: 6 # Identical failures before recovery is exhausted. Zero keeps warnings only.
   window: 2
   windows: {} # Per-tool overrides keyed by exact tool name.
   disable_tool: false

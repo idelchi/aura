@@ -16,6 +16,8 @@ func TestRepeatedSuffix(t *testing.T) {
 		{"block", strings.Repeat("alpha\nβeta\nlonger sentence with more text\n", 8), true},
 		{"one character", strings.Repeat("好", 120), true},
 		{"too short", strings.Repeat("Hello ", 10), false},
+		{"blank lines", "Let me check." + strings.Repeat("\n", 7936), true},
+		{"paragraph", "Let me check.\n\n", false},
 		{"decoration", strings.Repeat("-=", 200), false},
 		{"too few copies", strings.Repeat("This is an entire paragraph ending in an identical suffix.\n", 7), false},
 		{"distinct lines", strings.Repeat("I need to check this.\n", 20) + "Here is the result.", false},

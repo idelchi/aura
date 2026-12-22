@@ -44,6 +44,7 @@ type loopState struct {
 	iteration          int
 	overflowRecoveries int // consecutive context-overflow recoveries without a successful chat
 	toolHistory        []injector.ToolCall
+	agentStart         int // first tool attempt since the last recovery handoff
 	pendingEject       bool
 	toolsFilters       []config.Tools // cumulative restrictions for this user turn
 	streamStarted      bool           // true once the stream callback fires this chat() call
@@ -631,7 +632,7 @@ func (a *Assistant) InjectorState() *injector.State {
 
 	return &injector.State{
 		Iteration:   a.loop.iteration,
-		ToolHistory: a.loop.toolHistory,
+		ToolHistory: a.loop.toolHistory[a.loop.agentStart:],
 		Todo: injector.TodoState{
 			Pending:    len(a.tools.todo.FindPending()),
 			InProgress: len(a.tools.todo.FindInProgress()),

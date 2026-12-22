@@ -1,7 +1,8 @@
 # repetition
 
 The `OnStream` injector watches for an exact repeating suffix in reasoning. A long thought alone never triggers it.
-The suffix must meet both thresholds. Whitespace and decoration alone are ignored.
+The suffix must meet both thresholds. A run of whitespace at least that long also triggers recovery. Decorative
+separators alone are ignored.
 
 Override individual defaults in a features file or under an agent or mode’s `features` key.
 

@@ -19,9 +19,6 @@ import (
 	"github.com/idelchi/aura/sdk"
 )
 
-// Only exhausted recovery can be handed off. An explicit policy stop is final.
-var errStreamExhausted = fmt.Errorf("%w: stream recovery exhausted", ErrPolicyStopped)
-
 // streamChat restarts only the pending reply. The original request, including
 // tool results and one-turn transformations, stays intact across attempts.
 func (a *Assistant) streamChat(ctx context.Context, req request.Request) (message.Message, usage.Usage, error) {
@@ -40,7 +37,7 @@ func (a *Assistant) streamChat(ctx context.Context, req request.Request) (messag
 			return message.Message{}, usage.Usage{}, review.err
 		}
 		if retries >= maxErrorRetries {
-			return message.Message{}, usage.Usage{}, errStreamExhausted
+			return message.Message{}, usage.Usage{}, errRecoveryExhausted
 		}
 		a.builder.FinalizeAssistant()
 		a.send(ui.CommandResult{Level: ui.LevelWarn, Message: fmt.Sprintf("Discarded partial reply. Retrying (%d): %s", retries+1, review.retry)})
@@ -169,7 +166,7 @@ func (r *streamReview) inspect(final bool) {
 		case result.Stop != "":
 			r.err = fmt.Errorf("%w: %s", ErrPolicyStopped, result.Stop)
 		case result.Exhausted != "":
-			r.err = fmt.Errorf("%w: %s", errStreamExhausted, result.Exhausted)
+			r.err = fmt.Errorf("%w: %s", errRecoveryExhausted, result.Exhausted)
 		case result.Retry != "":
 			r.retry = result.Retry
 			r.err = errors.New("stream restart requested")

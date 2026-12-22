@@ -1,6 +1,9 @@
 package assistant
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -146,4 +149,76 @@ func TestDeferredToolRestrictions(t *testing.T) {
 	if got := a.session.callLimits.Snapshot()["SelectionProbe"].Attempts; got != 0 {
 		t.Fatalf("executed %d times", got)
 	}
+}
+
+// Exercise the same proxy, validation and interpreted hooks used by MCP tools.
+func TestInvalidToolRecovery(t *testing.T) {
+	script := filepath.Join(t.TempDir(), "backup.json")
+	if err := os.WriteFile(script, []byte(`{"models":[{"name":"script","context":32768}],"steps":[{"content":"recovered"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := pluginAssistant(t, "../../plugins/injectors/loop-detection", map[string]string{
+		"config/providers/backup.yaml": fmt.Sprintf("backup:\n  type: script\n  script: %q\n", script),
+		"config/agents/backup.md":      "---\nname: Backup\nmodel: {provider: backup, name: script, context: 32768}\nmode: Ask\nsystem: Test\n---\n",
+		"config/features/plugins.yaml": "plugins:\n  config:\n    local:\n      loop-detection:\n        failure_limit: 3\n",
+	})
+	if err := a.MergeFeatures(config.Features{ToolExecution: config.ToolExecution{Deferred: []string{"Bash"}}}); err != nil {
+		t.Fatal(err)
+	}
+	a.resolved.model = &model.Model{Name: "test"}
+	n := 0
+	a.agent.Provider = toolFilterProvider{Provider: a.agent.Provider, respond: func(req request.Request) message.Message {
+		n++
+		if n > 3 {
+			t.Fatal("dispatched another request after three identical failures")
+		}
+		if n == 3 && !slices.ContainsFunc(req.Messages, func(m message.Message) bool {
+			return strings.Contains(m.Content, "repeated the same arguments")
+		}) {
+			t.Fatal("missing failure advisory")
+		}
+		return message.Message{Calls: []call.Call{{
+			ID: fmt.Sprintf("broken-%d", n), Name: "CallTool",
+			Arguments: call.Arguments{"name": "Bash", "arguments": map[string]any{}},
+		}}}
+	}}
+	if err := a.ProcessOptional(t.Context(), "check", "Backup"); err != nil {
+		t.Fatal(err)
+	}
+	got := a.LastResponse()
+	if n != 3 || got.Content != "recovered" || got.Agent != "Backup" || len(got.Tools) != 0 {
+		t.Fatalf("attempts=%d response=%+v", n, got)
+	}
+	if len(a.loop.toolHistory) != 3 || len(a.InjectorState().ToolHistory) != 0 || a.session.callLimits.Snapshot()["Bash"].Attempts != 0 {
+		t.Fatal("lost attempts, inherited stale failure streak, or spent execution budget")
+	}
+	for _, attempt := range a.loop.toolHistory {
+		if attempt.Name != "Bash" || !strings.Contains(attempt.Error, "command") || attempt.Args == nil {
+			t.Fatalf("incorrect failed attempt: %+v", attempt)
+		}
+	}
+}
+
+func TestEagerOverride(t *testing.T) {
+	a := pluginAssistant(t, "../plugins/testdata/selection", map[string]string{
+		"config/modes/edit.md":           "---\nname: Edit\ntools:\n  disabled: [Bash]\n---\n",
+		"config/features/discovery.yaml": "tools:\n  deferred: [SelectionProbe, Read]\n  eager: ['Selection*']\n",
+		"config/agents/direct.md":        "---\nname: Direct\nmodel: {provider: ollama, name: test, context: 32768}\nmode: Edit\nsystem: Test\nfeatures:\n  tools:\n    eager: ['*']\n---\n",
+	})
+	check := func(direct bool) {
+		t.Helper()
+		if !a.agent.Tools.Has("SelectionProbe") || a.agent.Tools.Has("Bash") ||
+			a.agent.Tools.Has("Read") != direct || a.agent.Tools.Has("CallTool") == direct || a.agent.Tools.Has("LoadTools") == direct {
+			t.Fatalf("direct=%t tools=%v", direct, a.agent.Tools.Names())
+		}
+	}
+	check(false)
+	if err := a.SwitchAgent("Direct", "task"); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+	if err := a.SwitchAgent("Test", "task"); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
 }
