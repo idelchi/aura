@@ -69,29 +69,35 @@ func TestCompactionSettings(t *testing.T) {
 		t.Fatalf("unexpected defaults: %d, %d, %q", total, excerpt, c.Strategy)
 	}
 
+	c.Prompt = "Compact"
+	if !c.UsesPrefix() {
+		t.Fatal("self-compaction should reuse the prefix by default")
+	}
 	c.Receipts = config.CompactionReceipts{MaxLength: new(8192), ExcerptLength: new(500)}
 	overlay := config.Features{Compaction: config.Compaction{
-		Strategy: config.CompactionFixed,
-		Think:    thinking.NewValue("low"),
-		Receipts: config.CompactionReceipts{ExcerptLength: new(0)},
+		Strategy:    config.CompactionFixed,
+		ReusePrefix: new(false),
+		Think:       thinking.NewValue("low"),
+		Receipts:    config.CompactionReceipts{ExcerptLength: new(0)},
 	}}
 	if err := target.Features.MergeFrom(overlay); err != nil {
 		t.Fatal(err)
 	}
 
-	if total, excerpt := c.Receipts.Limits(); total != 8192 || excerpt != 0 || c.Strategy != config.CompactionFixed || c.Think.Value != "low" {
+	if total, excerpt := c.Receipts.Limits(); total != 8192 || excerpt != 0 || c.Strategy != config.CompactionFixed || c.Think.Value != "low" || c.UsesPrefix() {
 		t.Fatalf("unexpected overlay: %d, %d, %q", total, excerpt, c.Strategy)
 	}
 
 	if err := override.ApplyAll(&target, []string{
 		"features.compaction.strategy=adaptive",
+		"features.compaction.reuse_prefix=true",
 		"features.compaction.think=off",
 		"features.compaction.receipts.max_length=0",
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	if total, excerpt := c.Receipts.Limits(); total != 0 || excerpt != 0 || c.Strategy != config.CompactionAdaptive || c.Think.Value != false {
+	if total, excerpt := c.Receipts.Limits(); total != 0 || excerpt != 0 || c.Strategy != config.CompactionAdaptive || c.Think.Value != false || !c.UsesPrefix() {
 		t.Fatalf("unexpected overrides: %d, %d, %q", total, excerpt, c.Strategy)
 	}
 

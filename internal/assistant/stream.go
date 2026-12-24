@@ -52,6 +52,7 @@ func (a *Assistant) streamAttempt(ctx context.Context, req request.Request, revi
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
+	var firstText time.Duration
 	reconnecting := false
 	ctx = providers.WithRetryHandler(ctx, func(retry providers.RetryNotice) {
 		reconnecting = true
@@ -59,6 +60,7 @@ func (a *Assistant) streamAttempt(ctx context.Context, req request.Request, revi
 		switch {
 		case retry.Partial:
 			review.reset()
+			firstText = 0
 			// Only the display has seen this attempt. History and tool execution
 			// wait for a complete reply, so restart just the pending message.
 			a.builder.FinalizeAssistant()
@@ -75,7 +77,11 @@ func (a *Assistant) streamAttempt(ctx context.Context, req request.Request, revi
 		})
 	})
 
+	started := time.Now()
 	streamFunc := func(thinking, content string, done bool) error {
+		if firstText == 0 && (thinking != "" || content != "") {
+			firstText = time.Since(started)
+		}
 		if reconnecting {
 			a.send(ui.CommandResult{Message: "Reconnected."})
 			reconnecting = false
@@ -97,7 +103,16 @@ func (a *Assistant) streamAttempt(ctx context.Context, req request.Request, revi
 		return nil
 	}
 
-	return a.agent.Provider.Chat(ctx, req, streamFunc)
+	msg, used, err := a.agent.Provider.Chat(ctx, req, streamFunc)
+	if a.session.afterCompaction && err == nil && review.err == nil {
+		a.session.afterCompaction = false
+		first := "no text streamed"
+		if firstText > 0 {
+			first = fmt.Sprintf("first text in %s", firstText.Round(time.Millisecond))
+		}
+		a.reportCompaction(fmt.Sprintf("After compaction (%s) %s · %s", req.Model.Name, first, inputUsage(used)))
+	}
+	return msg, used, err
 }
 
 // streamReview samples contiguous blocks rather than invoking the interpreter

@@ -254,8 +254,8 @@ Add as many providers as needed — create new YAML files in `providers/`. Any p
 ## Prompt caching
 
 Aura enables native automatic prompt caching for direct Anthropic conversations, using the provider's default ephemeral
-lifetime. One-off compaction summaries omit cache creation. Other providers retain their native caching behaviour;
-llama.cpp prefix reuse depends on the server retaining the relevant cache.
+lifetime. Isolated summaries omit cache creation. Self-compaction can reuse the chat prefix. Other providers retain their
+native caching behaviour. With llama.cpp the server must still have the prefix in its cache.
 
 Full input-token counts include cached tokens. Provider-reported cache reads and writes appear separately in `/stats`,
 saved session usage and debug response lines (`cache_read`, `cache_write`). They are subsets of input, not extra context.

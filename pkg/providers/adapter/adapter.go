@@ -12,6 +12,7 @@ import (
 
 	"github.com/idelchi/aura/pkg/llm/generation"
 	"github.com/idelchi/aura/pkg/llm/message"
+	"github.com/idelchi/aura/pkg/llm/request"
 	"github.com/idelchi/aura/pkg/llm/roles"
 	"github.com/idelchi/aura/pkg/llm/stream"
 	"github.com/idelchi/aura/pkg/llm/tool"
@@ -26,17 +27,22 @@ import (
 // System messages are converted to Fantasy system messages within the Prompt.
 // Provider-specific options (thinking, reasoning, store) are NOT set here — each
 // provider adds them via Call.ProviderOptions after calling ToCall.
-func ToCall(msgs message.Messages, tools tool.Schemas, preserveToolOrder bool) fantasy.Call {
-	prompt := make(fantasy.Prompt, 0, len(msgs))
+func ToCall(req request.Request, preserveToolOrder bool) fantasy.Call {
+	prompt := make(fantasy.Prompt, 0, len(req.Messages))
 
-	for _, msg := range msgs {
+	for _, msg := range req.Messages {
 		prompt = append(prompt, ToMessage(msg))
 	}
 
-	return fantasy.Call{
+	call := fantasy.Call{
 		Prompt: prompt,
-		Tools:  ToTools(tools, preserveToolOrder),
+		Tools:  ToTools(req.Tools, preserveToolOrder),
 	}
+	if req.DisableToolCalls && len(call.Tools) > 0 {
+		call.ToolChoice = new(fantasy.ToolChoiceNone)
+	}
+
+	return call
 }
 
 // SetGeneration maps Aura's generation parameters onto a Fantasy Call.

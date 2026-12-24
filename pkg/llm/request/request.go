@@ -22,11 +22,11 @@ type Request struct {
 	ContextLength int
 	// Tools contains available tool definitions.
 	Tools tool.Schemas
+	// DisableToolCalls keeps schemas in the prompt for cache reuse but asks for a text-only reply.
+	DisableToolCalls bool
 	// Truncate enables server-side truncation of input that exceeds the context window.
-	// Used by compaction/feature agents where overflow is acceptable.
 	Truncate bool
 	// Shift enables server-side context window shifting on overflow.
-	// Used by compaction/feature agents where tool call boundaries don't matter.
 	Shift bool
 	// Store controls whether the response is stored server-side.
 	// nil = omit from request (default), false = required by codex provider.

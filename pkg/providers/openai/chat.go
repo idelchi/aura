@@ -21,7 +21,7 @@ func (c *Client) Chat(
 	req request.Request,
 	streamFunc stream.Func,
 ) (message.Message, usage.Usage, error) {
-	call := adapter.ToCall(req.Messages, req.Tools, true)
+	call := adapter.ToCall(req, true)
 	adapter.SetGeneration(&call, req.Generation)
 
 	opts, err := buildProviderOptions(req, c.ResponsesAPI(req.Model.Name))

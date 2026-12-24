@@ -195,6 +195,9 @@ func toChatParams(req request.Request) openai.ChatCompletionNewParams {
 		}
 
 		params.Tools = tools
+		if req.DisableToolCalls {
+			params.ToolChoice.OfAuto = param.NewOpt("none")
+		}
 	}
 
 	if format := req.ResponseFormat; format != nil {

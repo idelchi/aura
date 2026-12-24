@@ -3,6 +3,7 @@ compaction:
   threshold: 80
   keep_last_messages: 10
   strategy: adaptive
+  reuse_prefix: true
   chunks: 5
   receipts:
     max_length: 4096

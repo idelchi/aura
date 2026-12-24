@@ -1,13 +1,16 @@
 package headless_test
 
 import (
+	"bytes"
 	"context"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/idelchi/aura/internal/ui"
 	"github.com/idelchi/aura/internal/ui/headless"
+	"github.com/idelchi/aura/pkg/llm/part"
 )
 
 func TestHeadlessNeverApproves(t *testing.T) {
@@ -51,5 +54,28 @@ func TestHeadlessNeverApproves(t *testing.T) {
 
 	if got := <-late; got != ui.ConfirmDeny {
 		t.Fatalf("drained confirmation answered %v, want denied", got)
+	}
+}
+
+func TestReportAfterStreamedText(t *testing.T) {
+	out, err := os.CreateTemp(t.TempDir(), "output")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+
+	for _, text := range []string{"reply", "reply\n"} {
+		var log bytes.Buffer
+		h := headless.New(out, &log)
+		h.Events() <- ui.MessageStarted{}
+		h.Events() <- ui.MessagePartAdded{Part: part.Part{Type: part.Content, Text: text}}
+		h.Events() <- ui.CommandResult{Message: "After compaction"}
+		close(h.Events())
+		if err := h.Run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(log.String(), "reply\nAfter compaction\n") {
+			t.Errorf("unexpected output %q", log.String())
+		}
 	}
 }

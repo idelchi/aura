@@ -1,6 +1,10 @@
 package assistant
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/idelchi/aura/pkg/llm/message"
+)
 
 // compactionBudget is the estimated input admitted for one summarization request
 // (config.Compaction.InputBudget). It limits what is sent, never the summary.
@@ -29,4 +33,29 @@ func (b compactionBudget) String() string {
 	}
 
 	return fmt.Sprintf("%d (%s)", b.Tokens, b.Basis)
+}
+
+// chunkEnd finds the longest prefix that fits alongside the actual previous
+// summary. Never split a tool batch. Even a single oversized batch gets the
+// regular admission checks and tool excerpt retries in summarize.
+func (a *Assistant) chunkEnd(msgs message.Messages, limit, room int) int {
+	for i := 0; i < len(msgs); {
+		end := i + 1
+		for end < len(msgs) && msgs[end].IsTool() {
+			end++
+		}
+		group := msgs[i:end].ExcerptResults(limit)
+		room -= a.estimator.EstimateLocal(group.Render())
+		for _, msg := range group {
+			room -= msg.Images.EstimateTokens()
+		}
+		if room < 0 {
+			if i == 0 {
+				return end
+			}
+			return i
+		}
+		i = end
+	}
+	return len(msgs)
 }

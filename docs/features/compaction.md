@@ -7,18 +7,46 @@ nav_order: 5
 
 # Context Compaction
 
-Compaction is enabled by default. When the conversation fills the context window, older messages are compressed into a summary, freeing space for new content.
+The starter configuration uses the current model and the `Compaction` prompt. Aura summarizes older messages
+to free space for new work. Without a configured prompt or agent, only mechanical pruning is available.
 
 ## How It Works
 
 1. **Auto-compaction** — At 80% context fill (configurable), compaction triggers automatically.
-2. **Summarize** — A copy of older messages is preprocessed: synthetic reminders and thinking blocks are removed,
-   and tool results are bounded with explicit markers. The compaction agent summarizes that transcript.
-3. **Rebuild** — After successful summarization, history becomes the system prompt, summary and recent messages.
+2. **Summarize** — Aura separates the older conversation from the recent messages it will keep. The model receives
+   the older messages with their roles, tool calls and results. Rendering a transcript for token estimation does
+   not turn the request into one block of text.
+3. **Rebuild** — Aura refreshes the system prompt, inserts the summary as a user message, then restores the recent
+   messages. A failed summary leaves the conversation intact.
 
-Ordinary turns retain earlier reminders so they do not invalidate the prompt prefix. Compaction omits synthetic reminders
-from its transcript and rebuilt history; failed summarization leaves the original history intact. One-off summary requests
-disable explicit provider cache creation. Normal conversation caching resumes after compaction.
+## Prompt reuse
+
+With a named `prompt`, Aura can reuse the active model's cached input. It sends the chat system prompt, the active
+tool schemas and the older portion of the conversation, followed by the summary instructions in a user message.
+This includes retained reasoning and reminders so the beginning can match. The preserved tail stays out of the
+summary request. Temporary tool errors and their calls are removed together.
+
+Aura asks the provider to disable tool calls while retaining the schemas. Native Ollama omits the schemas instead.
+Aura never executes summary tool calls. The model must wrap the handoff in `<summary>` tags. Aura removes the tags
+before storing it. The tags help detect a model continuing the original task, but cannot verify the facts.
+
+A dedicated agent always gets its own system prompt and no tools. This isolated request also handles self-compaction
+when `reuse_prefix: false`, there is no previous chat input count or known budget, a message transformer or structured
+response format is active, the previous request filtered tools, or the longer request does not fit. If the prefix
+attempt overflows, tries a tool or misses the tags, Aura tries isolation at the same evidence limit before splitting
+or shortening results. Explicit output limits and unrelated provider errors still stop compaction.
+
+Isolated requests omit reminders and reasoning and disable explicit cache creation. They can be cheaper on short
+histories or servers without prefix caching. Another model cannot reuse the active model's cached computation.
+Neither path guarantees a cache hit. Tool excerpts, template changes and eviction can all reduce reuse.
+
+After compaction the summary changes the prefix. Even if recent messages are byte-identical, a prefix cache normally
+has to process them again. A stable system prompt and tool definitions may still be reused.
+
+With `/verbose true`, each summary attempt reports elapsed time and token usage. The next chat reports input and
+cached tokens separately, plus time to first streamed text (including reasoning). This includes network and queue
+time. A tool-only response may have no text. Missing cache counts do not prove a miss. `/stats` separates summary
+usage from the main token budget. Compaction time includes retries and rebuilding, excluding the next chat.
 
 ## What Gets Preserved
 
@@ -53,7 +81,8 @@ Use `/compact` to trigger compaction manually at any time.
 | `receipts.max_length`    | 4096       | Total receipt bytes in the rebuilt context, 0 disables receipts  |
 | `receipts.excerpt_length` | 200       | Bytes per receipt, 0 keeps tool names and status only           |
 | `chunks`                 | 1          | Maximum sequential chunks (1 disables splitting)                 |
-| `agent`                  | Compaction | Agent for generating summaries                                   |
+| `agent`                  |            | Agent for generating summaries                                   |
+| `reuse_prefix`           | true       | Try the active chat prefix for single-pass self-compaction       |
 | `prompt`                 |            | Named prompt for self-compaction (overrides `agent`)             |
 | `tool_result_max_length` | 200        | Max bytes per tool result sent to the summarizer; <= 0 omits them |
 | `truncation_retries`     | 150, 100, 50, 0 | Smaller lengths for over-budget requests and provider overflow |
@@ -73,9 +102,9 @@ together when choosing the preserved tail. Before accepting new input, Aura rech
 a summary that leaves too little space is an admission failure. Automation, including `/until`, stops on that error
 instead of retrying rejected input. Interactive sessions stay open so you can compact, clear context or revise the input.
 
-Local token estimates are calibrated upward by observed provider input overhead, including chat templates not
-represented in stored messages. This remains an estimate, not an exact tokenizer; native context-overflow recovery
-is still required. Changing models or resetting token state clears the calibration.
+Aura adjusts the active model's estimate for observed overhead such as chat templates. A dedicated summarizer uses
+the local estimator and its own input budget. It does not inherit that adjustment. Changing models or resetting token
+state clears the calibration. The provider can still report an overflow.
 
 See [Compaction Config]({{ site.baseurl }}/configuration/features#compaction) for the full YAML.
 
@@ -85,15 +114,13 @@ Agents override compaction via `features.compaction` in their frontmatter. Resol
 
 1. `prompt` set → **self-compact**: current agent's model with the named prompt. Dedicated compaction agent bypassed.
 2. `agent` set → use that dedicated agent.
-3. Neither → use the default agent from `compaction.yaml`.
-4. No agent or prompt at all → **prune-only**: mechanical pruning without LLM summarization.
+3. Neither set after merging → **prune-only**: mechanical pruning without LLM summarization.
 
 Self-compaction inherits the active agent's current `model.think` and `model.generation` settings,
 including thinking budgets, sampling controls and output limits. A dedicated compaction agent uses
 its own settings. Set `features.compaction.think` to override only the reasoning setting on either path.
 It accepts the same values as `model.think`, including `off` and `auto`. Omit it to inherit the selected model's
 setting. The override applies to every chunk and overflow retry. Generation settings and ordinary turns stay unchanged.
-Compaction uses its summary prompt and sends no tools.
 
 ```yaml
 # Self-compact
@@ -119,8 +146,10 @@ features:
 With `chunks: 1` both strategies use one pass. With a higher chunk count, `strategy` determines when Aura splits.
 
 - `adaptive` first tries a single summary if the request at `tool_result_max_length` fits the known input budget.
-  If the budget is unknown, the request is too large or the provider runs out of context, Aura splits before trying
-  shorter tool results.
+  When the estimated input is too large, Aura packs consecutive messages into up to the configured number of
+  requests. It accounts for the previous summary before choosing each boundary. An indivisible oversized tool batch
+  and the last available chunk can still require shorter excerpts. An unknown budget or unexpected provider overflow
+  uses the fixed split.
 - `fixed` splits the history into the requested number of chunks immediately, or fewer when there are too few
   messages or splitting would separate tool calls from results.
 
@@ -152,13 +181,12 @@ a configuration error. With neither a known window nor `max_tokens`, no budget i
 handling remains. The window is the summarizer agent's configured `context`, otherwise the context the provider reports
 for the model.
 
-The request uses the first length in `tool_result_max_length`, then `truncation_retries`, whose estimate fits. Larger
+An isolated request tries `tool_result_max_length` and then `truncation_retries` in order. Larger
 lengths that do not fit are skipped without a provider call. If the provider still reports a context overflow, the
 request moves on to the next length. For providers exposing truncation and context-shift controls (Ollama), compaction
-disables both so overflow is rejected rather than silently removing source. Any other failure — an empty summary,
-attempted tool calls, authorization,
-exhausted transport retries, cancellation — stops at once. Tools emitted by a compactor are never executed. Chunks
-choose their lengths independently, so one large tool result does not shorten the evidence of every other chunk.
+disables both so overflow is reported. An empty summary, tool call, authorization error, exhausted transport retries
+or cancellation stops the isolated request. Chunks choose their lengths independently, so one large tool result
+does not shorten the evidence of every other chunk.
 
 A summary is accepted only if the provider does not report it cut off. When the provider reports that generation
 stopped at a length limit (`finish` `length`, normalized from llama.cpp/OpenAI-compatible `finish_reason`, Ollama
@@ -177,8 +205,9 @@ unchanged. Recovery does not retry with a shorter preserved tail, because that w
 behaviour: recovery then also reduces `keep_last_messages` towards 0. Set `truncation_retries: []` to use only
 `tool_result_max_length`.
 
-Estimates use the session's token estimator on the rendered request plus the observed provider input overhead. They
-are approximations, not the provider's tokenizer, so provider overflow handling remains in place.
+Self-compaction uses the session estimator and its observed input overhead. A dedicated agent uses local estimates
+without the main provider's calibration or native token-count endpoint. The estimates include image allowances and,
+for the prefix request, tool schemas. Provider overflow handling remains necessary.
 
 `timeout` bounds the whole recovery, including all chunks and retries. It cannot extend the parent task deadline.
 For a short automated assessment, a single chunk and a bounded timeout avoid multiplying summarization calls.

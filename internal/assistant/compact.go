@@ -15,6 +15,8 @@ import (
 	"github.com/idelchi/aura/internal/ui"
 	"github.com/idelchi/aura/pkg/llm/message"
 	"github.com/idelchi/aura/pkg/llm/request"
+	"github.com/idelchi/aura/pkg/llm/roles"
+	"github.com/idelchi/aura/pkg/llm/tool"
 	"github.com/idelchi/aura/pkg/llm/usage"
 	providererrors "github.com/idelchi/aura/pkg/providers"
 )
@@ -464,6 +466,7 @@ func (a *Assistant) CompactWith(ctx context.Context, force bool, keepLast int) e
 	// Reset per-turn token caches (will be repopulated on next chat() call).
 	// Cumulative session.usage is NOT reset — those tokens were already spent.
 	a.tokens = tokenState{}
+	a.session.afterCompaction = true
 
 	a.EmitStatus()
 
@@ -514,6 +517,32 @@ func (a *Assistant) CompactOnce(
 		todoState = a.todoState()
 	}
 
+	// Only a single pass over the original prefix can reuse the active conversation.
+	// Try the isolated prompt at the same evidence limit before shortening or splitting.
+	if a.canReusePrefix() && budget.IsKnown() && len(lengths) > 0 {
+		req := a.prefixRequest(resolved, toCompact, lengths[0], todoState)
+		estimate := a.estimateRequest(ctx, req.Messages) + a.estimator.EstimateLocal(req.Tools.Render())
+		if budget.Admits(estimate) {
+			summary, err := a.requestSummary(ctx, resolved, req, "prefix")
+			if err != nil && !needsShorterInput(err) && !errors.Is(err, errSummaryToolCall) {
+				return "", err
+			}
+			if err == nil {
+				// A coding system prompt may have induced another ordinary answer.
+				// Require evidence that the model followed the handoff instruction.
+				text, opened := strings.CutPrefix(summary, "<summary>")
+				text, closed := strings.CutSuffix(text, "</summary>")
+				if opened && closed && strings.TrimSpace(text) != "" {
+					return strings.TrimSpace(text), nil
+				}
+				err = errors.New("missing or incomplete summary tags")
+			}
+			debug.Log("[compact] retrying with isolated summary prompt: %v", err)
+		} else {
+			debug.Log("[compact] prefix exceeds budget: estimate=%d budget=%s", estimate, budget)
+		}
+	}
+
 	return a.summarize(ctx, resolved, toCompact, lengths, budget, func(maxLen int) message.Messages {
 		return buildCompactionMessages(resolved.prompt, toCompact, maxLen, todoState)
 	})
@@ -535,44 +564,56 @@ func (a *Assistant) CompactChunks(
 	}
 
 	// Try only the first length here. Prefer splitting to discarding evidence.
+	var remaining message.Messages
 	if a.cfg.Features.Compaction.Strategy != config.CompactionFixed && budget.IsKnown() && len(lengths) > 0 {
 		summary, err := a.CompactOnce(ctx, resolved, toCompact, lengths[:1], budget, true)
-		overflow := errors.Is(err, ErrCompactionInputBudget) || errors.Is(err, providererrors.ErrContextExhausted)
-		needsRoom := errors.Is(err, ErrCompactionSummaryCutOff) && !errors.Is(err, errCompactionOutputLimit)
-		if !overflow && !needsRoom {
+		if !needsShorterInput(err) {
 			return summary, err
 		}
+		if errors.Is(err, ErrCompactionInputBudget) {
+			// Size each request after receiving its predecessor. If the provider
+			// rejected a request we thought fit, use the fixed split instead.
+			remaining = toCompact.WithoutEphemeralPairs().WithoutSyntheticMessages().WithoutThinking()
+		}
 	}
-
-	debug.Log("[compact] chunked compaction: %d chunks from %d messages", len(chunks), len(toCompact))
 
 	var prevSummary string
-
-	for i, chunk := range chunks {
-		lastChunk := i == len(chunks)-1
-
-		debug.Log("[compact] compacting chunk %d/%d: %d messages, lastChunk=%v",
-			i+1, len(chunks), len(chunk), lastChunk)
-
-		// Include todo state only in the last chunk.
-		todoState := ""
-		if lastChunk {
-			todoState = a.todoState()
+	for number := 1; ; number++ {
+		var chunk message.Messages
+		var last bool
+		if remaining != nil {
+			end := len(remaining)
+			if number < n {
+				header := buildChunkMessages(resolved.prompt, nil, lengths[0], a.todoState(), prevSummary, number)
+				room := budget.Tokens - a.estimator.EstimateLocal(header.Render())
+				if a.cfg.Features.Compaction.Prompt != "" {
+					room -= a.tokens.overhead
+				}
+				end = a.chunkEnd(remaining, lengths[0], room)
+			}
+			chunk, remaining = remaining[:end], remaining[end:]
+			last = len(remaining) == 0
+		} else {
+			chunk = chunks[number-1]
+			last = number == len(chunks)
 		}
-
-		chunkNum, total := i+1, len(chunks)
+		debug.Log("[compact] chunk %d: %d messages, last=%v", number, len(chunk), last)
+		todo := ""
+		if last {
+			todo = a.todoState()
+		}
 
 		summary, err := a.summarize(ctx, resolved, chunk, lengths, budget, func(maxLen int) message.Messages {
-			return buildChunkMessages(resolved.prompt, chunk, maxLen, todoState, prevSummary, chunkNum, total)
+			return buildChunkMessages(resolved.prompt, chunk, maxLen, todo, prevSummary, number)
 		})
 		if err != nil {
-			return "", fmt.Errorf("chunk %d/%d: %w", chunkNum, total, err)
+			return "", fmt.Errorf("chunk %d: %w", number, err)
 		}
-
+		if last {
+			return summary, nil
+		}
 		prevSummary = summary
 	}
-
-	return prevSummary, nil
 }
 
 // summarize sends one summarization request. It walks lengths in order, building
@@ -619,45 +660,13 @@ func (a *Assistant) summarize(
 		debug.Log("[compact] request: tool_result_max_length=%d estimate=%d budget=%s excerpted_or_omitted=%d",
 			maxLen, estimate, budget, cut)
 
-		response, used, err := a.requestSummary(ctx, resolved, reqMessages)
-
-		switch {
-		case errors.Is(err, providererrors.ErrContextExhausted):
-			debug.Log("[compact] provider overflow at tool_result_max_length=%d: %v", maxLen, err)
-
-			retry = err
-
-			continue
-		case err != nil:
-			return "", err
-		case len(response.Calls) > 0:
-			return "", errors.New("compaction model issued tool calls")
-		case response.Finish == message.FinishError || response.Finish == message.FinishContentFilter ||
-			response.Finish == message.FinishToolCalls:
-			return "", fmt.Errorf("compaction model stopped without a complete summary: finish %s", response.Finish)
-		case response.Finish.IsCutOff():
-			cutOff := fmt.Errorf("%w: finish %s at tool_result_max_length %d after %d output tokens",
-				ErrCompactionSummaryCutOff, response.Finish, maxLen, used.Output)
-
-			if limit := resolved.generation.OutputLimit(); limit != nil && used.Output >= *limit {
-				return "", fmt.Errorf("%w; %w (%d)", cutOff, errCompactionOutputLimit, *limit)
-			}
-
-			debug.Log("[compact] %v", cutOff)
-
-			retry = cutOff
-
-			continue
+		req := resolved.summaryRequest(reqMessages)
+		content, err := a.requestSummary(ctx, resolved, req, "isolated")
+		if !needsShorterInput(err) {
+			return content, err
 		}
-
-		content := strings.TrimSpace(response.Content)
-		if content == "" {
-			return "", errors.New("compaction model returned empty response")
-		}
-
-		debug.Log("[compact] summary accepted: finish=%s output_tokens=%d", response.Finish, used.Output)
-
-		return content, nil
+		debug.Log("[compact] need less input at tool_result_max_length=%d: %v", maxLen, err)
+		retry = err
 	}
 
 	if retry != nil {
@@ -670,40 +679,114 @@ func (a *Assistant) summarize(
 		ErrCompactionInputBudget, smallest, lengths[len(lengths)-1], budget.Tokens, budget.Basis)
 }
 
-// estimateRequest estimates a summarization request's input. Messages are rendered
-// as text and counted with the session estimator plus the observed provider overhead;
-// it is an approximation, not the provider's tokenizer.
-func (a *Assistant) estimateRequest(ctx context.Context, reqMessages message.Messages) int {
-	return a.estimator.Estimate(ctx, reqMessages.Render()) + a.tokens.overhead
+// estimateRequest includes attachments omitted by the diagnostic text rendering.
+// A different agent does not inherit the main model's tokenizer or calibration.
+func (a *Assistant) estimateRequest(ctx context.Context, msgs message.Messages) int {
+	var images int
+	for _, msg := range msgs {
+		images += msg.Images.EstimateTokens()
+	}
+	if a.cfg.Features.Compaction.Prompt == "" {
+		return images + a.estimator.EstimateLocal(msgs.Render())
+	}
+	return images + a.estimator.Estimate(ctx, msgs.Render()) + a.tokens.overhead
 }
 
-// requestSummary performs one summarization call without tools; summarize validates
-// the response and its reported finish reason.
-func (a *Assistant) requestSummary(
-	ctx context.Context,
-	resolved FeatureResolution,
-	reqMessages message.Messages,
-) (message.Message, usage.Usage, error) {
-	req := request.Request{
-		Model:         resolved.mdl,
-		Think:         resolved.think,
-		Generation:    resolved.generation,
-		Messages:      reqMessages,
-		ContextLength: resolved.contextLen,
-		// Reject overflow instead of letting the provider silently discard source.
-		Truncate: false,
-		Shift:    false,
-		// A one-off summary does not benefit from creating a prompt cache.
-		Cache: new(false),
-		// No tools — compaction must not make tool calls
+func (r FeatureResolution) summaryRequest(msgs message.Messages) request.Request {
+	return request.Request{
+		Model:         r.mdl,
+		Think:         r.think,
+		Generation:    r.generation,
+		ContextLength: r.contextLen,
+		Messages:      msgs,
+		Cache:         new(false),
 	}
+}
 
+func (a *Assistant) canReusePrefix() bool {
+	// No preceding request on a fresh or resumed session. A transformer can
+	// rewrite arbitrary history, so never assume its input matches the wire.
+	return a.cfg.Features.Compaction.UsesPrefix() && a.tokens.lastAPIInput > 0 &&
+		!a.tokens.filtered && !a.tools.injectors.HasTransformers() && a.agent.ResponseFormat == nil
+}
+
+func (a *Assistant) prefixRequest(r FeatureResolution, source message.Messages, limit int, todo string) request.Request {
+	msgs := message.New(a.builder.History()[0])
+	msgs = append(msgs, source.WithoutEphemeralPairs().ExcerptResults(limit)...)
+	msgs = msgs.WithToolImages(a.visionRoute().Native)
+	msgs = append(msgs, message.Message{
+		Role: roles.User,
+		Content: "Pause the task. Write only a continuation summary of the preceding conversation. " +
+			"Do not call tools. Omit temporary reminders and private reasoning.\n\n" +
+			r.prompt + todo + "\n\n" + compactionRules() +
+			"\nStart your reply with <summary> and end it with </summary>. Put only the handoff inside.",
+	})
+	req := r.summaryRequest(msgs)
+	req.Tools = a.loop.filterTools(a.agent.Tools).Schemas()
+	req.DisableToolCalls = true
+	req.Cache = nil // use the same provider cache policy as chat
+	return req
+}
+
+var errSummaryToolCall = errors.New("compaction model issued tool calls")
+
+func needsShorterInput(err error) bool {
+	return errors.Is(err, ErrCompactionInputBudget) || errors.Is(err, providererrors.ErrContextExhausted) ||
+		(errors.Is(err, ErrCompactionSummaryCutOff) && !errors.Is(err, errCompactionOutputLimit))
+}
+
+// requestSummary never dispatches tools, even if the model ignores tool_choice.
+func (a *Assistant) requestSummary(ctx context.Context, resolved FeatureResolution, req request.Request, mode string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	start := time.Now()
 	response, used, err := resolved.provider.Chat(ctx, req, nil)
-	if err != nil {
-		return message.Message{}, usage.Usage{}, fmt.Errorf("compaction chat: %w", err)
+	elapsed := time.Since(start)
+	a.session.stats.RecordSummary(used)
+	a.reportCompaction(fmt.Sprintf("Summary (%s, %s) %s · %s · %d output",
+		req.Model.Name, mode, elapsed.Round(time.Millisecond), inputUsage(used), used.Output))
+	debug.Log("[compact] finish=%s usage_out=%d cache_write=%d", response.Finish, used.Output, used.Cache.Write)
+	switch {
+	case ctx.Err() != nil:
+		return "", ctx.Err()
+	case errors.Is(err, tool.ErrToolCallParse):
+		return "", fmt.Errorf("%w: %w", errSummaryToolCall, err)
+	case err != nil:
+		return "", fmt.Errorf("compaction chat: %w", err)
+	case len(response.Calls) > 0 || response.Finish == message.FinishToolCalls || tool.HasUnparsedCall(response.Content):
+		return "", fmt.Errorf("%w (finish %s)", errSummaryToolCall, response.Finish)
+	case response.Finish == message.FinishError || response.Finish == message.FinishContentFilter:
+		return "", fmt.Errorf("compaction model stopped without a complete summary: finish %s", response.Finish)
+	case response.Finish.IsCutOff():
+		cutOff := fmt.Errorf("%w: finish %s after %d output tokens", ErrCompactionSummaryCutOff, response.Finish, used.Output)
+		if limit := resolved.generation.OutputLimit(); limit != nil && used.Output >= *limit {
+			return "", fmt.Errorf("%w; %w (%d)", cutOff, errCompactionOutputLimit, *limit)
+		}
+		return "", cutOff
 	}
+	content := strings.TrimSpace(response.Content)
+	if content == "" {
+		return "", errors.New("compaction model returned empty response")
+	}
+	return content, nil
+}
 
-	return response, used, nil
+func (a *Assistant) reportCompaction(text string) {
+	debug.Log("[compact] %s", text)
+	if a.toggles.verbose {
+		a.send(ui.CommandResult{Message: text})
+	}
+}
+
+func inputUsage(used usage.Usage) string {
+	if used.Input == 0 {
+		return "input not reported"
+	}
+	if used.Cache.Read == 0 {
+		return fmt.Sprintf("%d input, no cache reads reported", used.Input)
+	}
+	return fmt.Sprintf("%d input, %d cached", used.Input, used.Cache.Read)
 }
 
 // shouldSkipCompaction returns true if any injection requests compaction skip.

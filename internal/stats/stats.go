@@ -40,6 +40,7 @@ type Stats struct {
 	ParseRetries   int            `json:"parse_retries"`
 	Compactions    int            `json:"compactions"`
 	CompactionTime time.Duration  `json:"compaction_time_ns"`
+	SummaryUsage   usage.Usage    `json:"summary_usage,omitzero"`
 	Tools          ToolsSnapshot  `json:"tools"`
 	Tokens         TokensSnapshot `json:"tokens"`
 }
@@ -130,6 +131,13 @@ func (s *Stats) RecordCompactionTime(elapsed time.Duration) {
 	s.CompactionTime += elapsed
 }
 
+// RecordSummary accounts for all summary attempts separately from the main agent's token budget.
+func (s *Stats) RecordSummary(used usage.Usage) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.SummaryUsage.Add(used)
+}
+
 // RecordTokens adds token counts from a single chat round.
 func (s *Stats) RecordTokens(used usage.Usage) {
 	s.mu.Lock()
@@ -157,6 +165,7 @@ func (s *Stats) TopTools(n int) []ToolCount {
 // Snapshot is a frozen, mutex-free copy of Stats for safe read-only use.
 type Snapshot struct {
 	CompactionTime time.Duration  `json:"compaction_time_ns"`
+	SummaryUsage   usage.Usage    `json:"summary_usage,omitzero"`
 	StartTime      time.Time      `json:"start_time"`
 	Interactions   int            `json:"interactions"`
 	Turns          int            `json:"turns"`
@@ -177,6 +186,7 @@ func (s *Stats) Snapshot() Snapshot {
 
 	return Snapshot{
 		CompactionTime: s.CompactionTime,
+		SummaryUsage:   s.SummaryUsage,
 		StartTime:      s.StartTime,
 		Interactions:   s.Interactions,
 		Turns:          s.Turns,
@@ -242,6 +252,16 @@ func (s *Stats) Display() string {
 		fmt.Fprintf(&b, "  Cache write:   %s\n", humanize.SIWithDigits(float64(s.Tokens.Cache.Write), 1, ""))
 	}
 	fmt.Fprintf(&b, "  Compactions:   %d\n", s.Compactions)
+	if s.CompactionTime > 0 {
+		fmt.Fprintf(&b, "  Compact time:  %s\n", s.CompactionTime.Round(time.Millisecond))
+	}
+	if u := s.SummaryUsage; u.Total() > 0 {
+		fmt.Fprintf(&b, "  Summaries:     %d in, %d out", u.Input, u.Output)
+		if u.Cache.Read > 0 {
+			fmt.Fprintf(&b, ", %d cached", u.Cache.Read)
+		}
+		b.WriteByte('\n')
+	}
 
 	b.WriteString("\nTools\n")
 	b.WriteString("─────\n")

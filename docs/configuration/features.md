@@ -14,7 +14,8 @@ Features are configurable capabilities with their own YAML config files in `.aur
 Several features delegate work to an LLM. Compaction, Thinking, Guardrail, and Title support two resolution patterns:
 
 1. **`agent:`** — Dedicated hidden agent with its own model/provider. Separate API call.
-2. **`prompt:`** — Reuses the current agent's model with a named system prompt from `prompts/`. No extra provider config.
+2. **`prompt:`** — Reuses the current agent's model with a named prompt from `prompts/`. For self-compaction Aura can
+   append these instructions to the chat to reuse the cached prefix.
 
 Resolution order: `prompt:` wins over `agent:`. If neither is set: Compaction falls back to prune-only, Title falls back to first user message, others error.
 
@@ -81,6 +82,7 @@ compaction:
   # max_tokens: 32000    # absolute token trigger (overrides threshold)
   keep_last_messages: 10
   strategy: adaptive # adaptive tries one pass when it fits, fixed splits up front
+  reuse_prefix: true # try reusing chat context for single-pass self-compaction
   chunks: 1 # maximum sequential chunks (1 disables splitting)
   receipts:
     max_length: 4096 # bytes for the whole section (0 disables it)

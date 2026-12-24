@@ -20,7 +20,7 @@ func (ms Messages) ForLLM() Messages {
 func (ms Messages) ForCompaction(maxResultLen int) Messages {
 	return ms.WithoutSyntheticMessages().
 		WithoutInternalMessages().
-		WithoutEphemeralMessages().
+		WithoutEphemeralPairs().
 		WithoutThinking().
 		ExcerptResults(maxResultLen)
 }
@@ -29,7 +29,7 @@ func (ms Messages) ForCompaction(maxResultLen int) Messages {
 // Only retains Normal messages — strips one-turn types (Synthetic, Ephemeral)
 // and internal types (DisplayOnly, Bookmark, Metadata).
 func (ms Messages) ForPreservation() Messages {
-	return slices.DeleteFunc(slices.Clone(ms), func(msg Message) bool {
+	return slices.DeleteFunc(ms.WithoutEphemeralPairs(), func(msg Message) bool {
 		return msg.Type != Normal
 	})
 }

@@ -21,7 +21,7 @@ import (
 // Codex backend requires the instructions field explicitly (unlike standard OpenAI
 // which accepts system messages in the input array).
 func (c *Client) Chat(ctx context.Context, req request.Request, fn stream.Func) (message.Message, usage.Usage, error) {
-	call := adapter.ToCall(req.Messages, req.Tools, true)
+	call := adapter.ToCall(req, true)
 	adapter.SetGeneration(&call, req.Generation)
 
 	// Codex backend requires instructions field — extract system messages.

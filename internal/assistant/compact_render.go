@@ -242,7 +242,7 @@ func compactionRules() string {
 	- Never complete or reconstruct a schema, listing, file, code, JSON value, quotation or catalogue from memory or partial evidence.
 	- A tool result marked as an excerpt or as omitted is incomplete: name the source to re-read instead of describing its missing part.
 	- Report a change, check or outcome as done only when a message above shows it.
-	- Follow the system instructions for what to retain. Do not continue the task or call tools; write only the summary.
+	- Follow the summary instructions for what to retain. Do not continue the task or call tools; write only the summary.
 	`)
 }
 
@@ -275,7 +275,7 @@ func buildChunkMessages(
 	chunk message.Messages,
 	maxLen int,
 	todoState, prevSummary string,
-	chunkNum, totalChunks int,
+	chunkNum int,
 ) message.Messages {
 	result := prepareCompactionMessages(systemPrompt, chunk, maxLen)
 
@@ -284,9 +284,9 @@ func buildChunkMessages(
 	if prevSummary != "" {
 		parts = append(parts, heredoc.Docf(`
 			<BEGIN PREVIOUS SUMMARY>
-			This is the summary of chunks 1-%d (of %d total):
+			This is the summary of chunks 1-%d:
 			%s
-			<END PREVIOUS SUMMARY>`, chunkNum-1, totalChunks, prevSummary))
+			<END PREVIOUS SUMMARY>`, chunkNum-1, prevSummary))
 	}
 
 	if todoState != "" {
@@ -294,9 +294,9 @@ func buildChunkMessages(
 	}
 
 	parts = append(parts, fmt.Sprintf(
-		"This is chunk %d of %d. Write one summary that combines the previous summary, if any, with the messages above. "+
+		"This is chunk %d. Write one summary that combines the previous summary, if any, with the messages above. "+
 			"The previous summary is itself a summary: keep what it says unless these messages correct it, and add no detail that neither contains.\n\n%s",
-		chunkNum, totalChunks, compactionRules(),
+		chunkNum, compactionRules(),
 	))
 
 	result = append(result, message.Message{Role: roles.User, Content: strings.Join(parts, "\n\n")})

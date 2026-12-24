@@ -94,14 +94,15 @@ type resolvedState struct {
 
 // sessionState groups session lifecycle state.
 type sessionState struct {
-	delegations delegations
-	signals     sandbox.Session
-	callLimits  calllimit.Limiter // conversation-scoped tool usage, independent of retained messages
-	manager     *session.Manager
-	stats       *stats.Stats
-	usage       usage.Usage     // cumulative token usage
-	dirty       bool            // true once user input is admitted or a session is resumed; gates AutoSave
-	approvals   map[string]bool // session-scoped tool approval patterns (in-memory only)
+	afterCompaction bool // report the next main request separately from summarization
+	delegations     delegations
+	signals         sandbox.Session
+	callLimits      calllimit.Limiter // conversation-scoped tool usage, independent of retained messages
+	manager         *session.Manager
+	stats           *stats.Stats
+	usage           usage.Usage     // cumulative token usage
+	dirty           bool            // true once user input is admitted or a session is resumed; gates AutoSave
+	approvals       map[string]bool // session-scoped tool approval patterns (in-memory only)
 }
 
 // streamState groups streaming coordination state.
@@ -532,6 +533,7 @@ func (a *Assistant) Persist(reason ui.PersistReason, inputIDs ...string) error {
 func (a *Assistant) ResetTokens() {
 	a.tokens = tokenState{}
 	a.session.usage = usage.Usage{}
+	a.session.afterCompaction = false
 }
 
 // WireEstimation registers the provider's Estimate endpoint as the native

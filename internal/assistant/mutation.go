@@ -452,6 +452,14 @@ func (a *Assistant) rebuildState() error {
 	}
 
 	// 8. All construction succeeded — swap atomically.
+	// The previous model's token counts cannot predict this request's size
+	// or establish a cached prefix. Keep cumulative session usage intact.
+	prev := a.resolved.config
+	if prev.Provider != a.agent.Model.Provider || prev.Model != a.agent.Model.Name {
+		a.tokens = tokenState{}
+		a.estimator.UseNative(nil)
+	}
+
 	a.resolved.template = templateData
 	a.agent.Prompt = prompt.String()
 	a.agent.Tools = eager

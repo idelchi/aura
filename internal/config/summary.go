@@ -120,6 +120,7 @@ func (f Features) SummaryDisplay() string {
 		kv("agent", f.Compaction.Agent),
 		kv("chunks", strconv.Itoa(f.Compaction.Chunks)),
 		kv("strategy", string(f.Compaction.Strategy)),
+		kv("reuse_prefix", strconv.FormatBool(f.Compaction.UsesPrefix())),
 		kv("receipts.max_length", strconv.Itoa(total)),
 		kv("receipts.excerpt_length", strconv.Itoa(excerpt)),
 	)

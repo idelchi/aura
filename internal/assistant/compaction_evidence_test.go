@@ -595,3 +595,46 @@ func TestCompactionRefusesCutOffSummaries(t *testing.T) {
 		}
 	})
 }
+
+func TestAdaptiveCompactionUsesSmallerDedicatedWindow(t *testing.T) {
+	a := evidenceAssistant(t, 5, 65536)
+	a.cfg.Features.Compaction.Prompt = ""
+	a.cfg.Features.Compaction.Agent = "Disabled"
+	a.tokens.lastAPIInput = 60000
+	a.tokens.overhead = 50000
+	a.resolved.compactModel = &model.Model{Name: "other"}
+	var msgs message.Messages
+	for i := range 10 {
+		msgs = append(msgs, message.Message{Role: roles.User, Content: fmt.Sprintf("user %d %s", i, evidence(1500))})
+	}
+	seen := probe(a, summarizeOK)
+	resolved := FeatureResolution{prompt: "Dedicated.", provider: a.agent.Provider, mdl: *a.resolved.compactModel}
+	// Enough for six messages per call. Five available chunks should take just two calls.
+	space := a.estimator.EstimateLocal(buildChunkMessages(resolved.prompt, msgs[:6], 65536, "", "", 1).Render()) + 50
+	_, err := a.CompactChunks(t.Context(), resolved, msgs, 5, []int{65536}, compactionBudget{Tokens: space})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(*seen) != 2 {
+		t.Fatalf("got %d summaries, want 2", len(*seen))
+	}
+	total := 0
+	for _, req := range *seen {
+		if req.Messages[0].Content != "Dedicated." || len(req.Tools) != 0 || req.DisableToolCalls {
+			t.Fatal("leaked main chat settings")
+		}
+		total += len(req.Messages) - 2
+	}
+	if total != len(msgs) {
+		t.Fatalf("summarized %d of %d messages", total, len(msgs))
+	}
+
+	// A larger first summary must consume room in the next request.
+	seen = probe(a, func(int, request.Request) (message.Message, error) {
+		return message.Message{Content: evidence(4000)}, nil
+	})
+	resolved.provider = a.agent.Provider
+	if _, err := a.CompactChunks(t.Context(), resolved, msgs, 5, []int{65536}, compactionBudget{Tokens: space}); err != nil || len(*seen) != 3 {
+		t.Fatalf("expected three calls with the longer summary, got %d, err=%v", len(*seen), err)
+	}
+}

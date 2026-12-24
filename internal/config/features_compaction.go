@@ -22,9 +22,11 @@ type Compaction struct {
 	// Agent is the name of the agent to use for compaction (empty = current provider).
 	Agent string `yaml:"agent"`
 	// Prompt overrides the compaction agent: use the current agent's model with this
-	// named system prompt (from prompts/) instead of delegating to a dedicated agent.
+	// named summary prompt (from prompts/) instead of delegating to a dedicated agent.
 	// When set, Agent is ignored. This is the "self-compact" signal.
 	Prompt string `yaml:"prompt"`
+	// ReusePrefix lets single-pass self-compaction reuse the chat prompt (default true).
+	ReusePrefix *bool `yaml:"reuse_prefix"`
 	// Think overrides the selected model's reasoning effort for summaries only.
 	Think thinking.Value `yaml:"think,omitempty"`
 	// ToolResultMaxLen is the max byte length of each tool result in the compaction
@@ -42,6 +44,11 @@ type Compaction struct {
 	Receipts CompactionReceipts `yaml:"receipts"`
 	// Prune controls tool result pruning to keep context lean.
 	Prune Prune `yaml:"prune"`
+}
+
+// UsesPrefix allows cache reuse only with the current agent's own prompt and tools.
+func (c Compaction) UsesPrefix() bool {
+	return c.Prompt != "" && (c.ReusePrefix == nil || *c.ReusePrefix)
 }
 
 // CompactionStrategy controls how Aura uses the configured chunk count.

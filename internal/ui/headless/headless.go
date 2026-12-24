@@ -22,6 +22,7 @@ type Headless struct {
 	hints          ui.DisplayHints
 	out            io.Writer
 	stream         *ui.Stream
+	line           ui.Line
 	welcomed       bool
 	tracker        ui.PartTracker
 	lastErrorShown bool // Prevents double-display between MessageFinalized and AssistantDone
@@ -104,10 +105,15 @@ func (h *Headless) processEvent(event ui.Event) {
 	case ui.MessageStarted:
 		h.tracker.Reset()
 	case ui.MessagePartAdded:
-		h.stream.Render(h.out, h.tracker.Added(e.Part), e.Part, h.hints, h.status.AssistantPrompt())
+		if line := h.stream.Render(h.out, h.tracker.Added(e.Part), e.Part, h.hints, h.status.AssistantPrompt()); line != ui.LineUnchanged {
+			h.line = line
+		}
 	case ui.MessagePartUpdated:
-		h.stream.Render(h.out, h.tracker.Updated(e.Part), e.Part, h.hints, h.status.AssistantPrompt())
+		if line := h.stream.Render(h.out, h.tracker.Updated(e.Part), e.Part, h.hints, h.status.AssistantPrompt()); line != ui.LineUnchanged {
+			h.line = line
+		}
 	case ui.MessageFinalized:
+		h.line = ui.LineStart
 		h.tracker.Reset()
 
 		if e.Message.Error != nil {
@@ -188,6 +194,10 @@ func (h *Headless) processEvent(event ui.Event) {
 	case ui.SyntheticInjected:
 		ui.SyntheticStyle.Fprintf(h.out, "\n%s\n%s\n", e.Header, e.Content)
 	case ui.CommandResult:
+		if h.line == ui.LineOpen {
+			fmt.Fprintln(h.out)
+			h.line = ui.LineStart
+		}
 		h.handleCommandResult(e)
 	case ui.AssistantDone:
 		h.handleAssistantDone(e)

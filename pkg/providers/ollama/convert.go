@@ -25,10 +25,14 @@ func (c *Client) ToChatRequest(request request.Request) (*api.ChatRequest, error
 	chatReq := &api.ChatRequest{
 		Model:    model.Name,
 		Messages: ToAPIMessages(request.Messages),
-		Tools:    ToTools(request.Tools),
 		Options:  map[string]any{},
 		Shift:    &shift,
 		Truncate: &truncate,
+	}
+
+	// The native Ollama API has no tool_choice control.
+	if !request.DisableToolCalls {
+		chatReq.Tools = ToTools(request.Tools)
 	}
 
 	// Handle thinking configuration — convert domain type to Ollama API type at the boundary.

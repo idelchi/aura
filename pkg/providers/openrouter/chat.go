@@ -26,7 +26,7 @@ func (c *Client) Chat(
 		return message.Message{}, usage.Usage{}, adapter.MapError(err)
 	}
 
-	call := adapter.ToCall(req.Messages, req.Tools, true)
+	call := adapter.ToCall(req, true)
 	adapter.SetGeneration(&call, req.Generation)
 
 	call.ProviderOptions, err = buildProviderOptions(req)

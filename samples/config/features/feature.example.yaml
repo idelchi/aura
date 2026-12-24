@@ -13,6 +13,7 @@ compaction:
   threshold: 80                  # context fill % that triggers compaction (1-100)
   max_tokens: 0                  # absolute token count trigger (overrides threshold when set; 0 = use threshold)
   keep_last_messages: 10         # recent messages preserved verbatim during compaction
+  reuse_prefix: true             # reuse the active conversation for single-pass self-compaction when it fits
   strategy: adaptive             # adaptive tries one pass when it fits, fixed always splits when possible
   chunks: 3                      # maximum sequential chunks (1 disables splitting)
   receipts:

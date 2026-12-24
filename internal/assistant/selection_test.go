@@ -45,8 +45,13 @@ func TestTemplateSelectionBeforeInference(t *testing.T) {
 	if a.resolved.model != nil || data.Model.Name != model || data.Provider.Name != provider || data.Provider.URL != url {
 		t.Fatalf("wrong pre-inference context: model=%+v provider=%+v", data.Model, data.Provider)
 	}
+	a.tokens = tokenState{lastAPIInput: 4000, lastInput: 4000, overhead: 80}
+	a.session.usage.Input = 4000
 	if err := a.SwitchAgent("Disabled", "user"); err != nil {
 		t.Fatal(err)
+	}
+	if a.tokens != (tokenState{}) || a.session.usage.Input != 4000 {
+		t.Fatal("model switch must clear the request estimate and retain session usage")
 	}
 	if a.TemplateData().Model.Name != "gpt-oss:20b" {
 		t.Fatal("template context did not follow agent selection")

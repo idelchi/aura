@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,12 +50,21 @@ type schemaInput struct {
 // Google consumes typed maps, so test field retention there rather than order.
 func TestToolSchemaWire(t *testing.T) {
 	t.Parallel()
+	t.Run("enabled", func(t *testing.T) { testToolSchemas(t, false) })
+	t.Run("disabled", func(t *testing.T) { testToolSchemas(t, true) })
+}
+
+func testToolSchemas(t *testing.T, disabled bool) {
 	for _, backend := range []string{"llamacpp", "llamaswap", "ollama", "bifrost-chat", "openai-responses", "anthropic", "google"} {
 		t.Run(backend, func(t *testing.T) {
 			t.Parallel()
 			seen := make(chan struct{}, 1)
+
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var body struct {
+					Choice json.RawMessage `json:"tool_choice"`
+					Config json.RawMessage `json:"toolConfig"`
+
 					Tools []struct {
 						Parameters jsonschema.Schema `json:"parameters"`
 						Input      jsonschema.Schema `json:"input_schema"`
@@ -68,6 +78,10 @@ func TestToolSchemaWire(t *testing.T) {
 				}
 				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 					t.Error(err)
+				} else if disabled && backend == "ollama" {
+					if len(body.Tools) != 0 {
+						t.Error("Ollama should omit tools")
+					}
 				} else if len(body.Tools) != 1 {
 					t.Errorf("tools = %d, want 1", len(body.Tools))
 				} else {
@@ -84,6 +98,22 @@ func TestToolSchemaWire(t *testing.T) {
 						}
 					}
 					assertSchemaWire(t, &schema, backend != "google")
+					if disabled {
+						switch backend {
+						case "google":
+							if !strings.Contains(string(body.Config), `"NONE"`) {
+								t.Errorf("toolConfig = %s", body.Config)
+							}
+						case "anthropic":
+							if !strings.Contains(string(body.Choice), `"none"`) {
+								t.Errorf("tool_choice = %s", body.Choice)
+							}
+						default:
+							if string(body.Choice) != `"none"` {
+								t.Errorf("tool_choice = %s", body.Choice)
+							}
+						}
+					}
 				}
 				seen <- struct{}{}
 				// Only request serialization is under test; no model is involved.
@@ -122,9 +152,10 @@ func TestToolSchemaWire(t *testing.T) {
 				}
 			}
 			_, _, err := client.Chat(t.Context(), request.Request{
-				Model:    model.Model{Name: name},
-				Messages: message.Messages{{Role: roles.User, Content: "Plan a task."}},
-				Tools:    []tool.Schema{tool.GenerateSchema[schemaInput](schemaProbe{})},
+				DisableToolCalls: disabled,
+				Model:            model.Model{Name: name},
+				Messages:         message.Messages{{Role: roles.User, Content: "Plan a task."}},
+				Tools:            []tool.Schema{tool.GenerateSchema[schemaInput](schemaProbe{})},
 			}, nil)
 			if err == nil {
 				t.Error("expected the probe server's rejection")

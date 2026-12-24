@@ -28,7 +28,7 @@ func (c *Client) Chat(
 	}
 
 	// Fantasy's Google adapter inspects ordinary maps when building typed schemas.
-	call := adapter.ToCall(req.Messages, req.Tools, false)
+	call := adapter.ToCall(req, false)
 	adapter.SetGeneration(&call, req.Generation)
 
 	opts, err := buildProviderOptions(req)
