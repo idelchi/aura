@@ -21,6 +21,10 @@ a final answer. The existing parse-recovery loop asks for a valid call and repor
 responses. The correction remains in history across later turns and resume. Fenced examples and prose describing markup
 remain ordinary responses.
 
+If llama.cpp rejects generated tool markup with a `peg-native` format error, Aura asks the model to correct the call
+up to three times. This also works through OpenAI-compatible gateways that relay the diagnostic, including errors
+received after streaming starts. Ordinary connection and server failures keep their transport retry policy.
+
 ## Built-in Tools
 
 | Tool             | Description                                 | Sandboxable | Parallel |

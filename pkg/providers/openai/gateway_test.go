@@ -2,6 +2,7 @@ package openai
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +15,9 @@ import (
 	"github.com/idelchi/aura/pkg/llm/request"
 	"github.com/idelchi/aura/pkg/llm/roles"
 	"github.com/idelchi/aura/pkg/llm/thinking"
+	"github.com/idelchi/aura/pkg/llm/tool"
 	"github.com/idelchi/aura/pkg/llm/tool/call"
+	"github.com/idelchi/aura/pkg/providers"
 )
 
 // TestGatewayThinkingRequest checks the wire request, not just provider options.
@@ -214,6 +217,55 @@ func TestResponsesThinking(t *testing.T) {
 			}
 			if used.Reasoning != 9 || used.Total() != 14 {
 				t.Fatalf("usage = %+v", used)
+			}
+		})
+	}
+}
+
+func TestGatewayGeneratedOutputErrors(t *testing.T) {
+	t.Parallel()
+
+	const rejected = "The model produced output that does not match the expected peg-native format"
+
+	for _, tc := range []struct {
+		name    string
+		status  int
+		kind    string
+		message string
+		want    error
+	}{
+		{"upstream", 500, "server_error", rejected, tool.ErrToolCallParse},
+		{"gateway", 422, "model_output_error", rejected, tool.ErrToolCallParse},
+		{"stream", 200, "server_error", rejected, tool.ErrToolCallParse},
+		{"gateway stream", 200, "model_output_error", rejected, tool.ErrToolCallParse},
+		{"outage", 500, "server_error", "failed to allocate compute buffer", providers.ErrServerError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body := fmt.Sprintf(`{"error":{"type":%q,"message":%q}}`, tc.kind, tc.message)
+				if tc.status == http.StatusOK {
+					w.Header().Set("Content-Type", "text/event-stream")
+					_, _ = fmt.Fprint(w, "data: "+`{"id":"c","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"reasoning_content":"partial"}}]}`+"\n\n")
+					_, _ = fmt.Fprintf(w, "data: %s\n\n", body)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = fmt.Fprint(w, body)
+			}))
+			defer server.Close()
+
+			client := New(server.URL+"/v1", "test-key", time.Second, nil, "")
+			_, _, err := client.Chat(t.Context(), request.Request{
+				Model:    model.Model{Name: "auto/muse-glimmer1.5:30b"},
+				Messages: message.Messages{{Role: roles.User, Content: "Make a plan."}},
+			}, nil)
+			if !errors.Is(err, tc.want) || !strings.Contains(err.Error(), tc.message) {
+				t.Fatalf("error = %v, want %v with original diagnostic", err, tc.want)
+			}
+			if tc.want == tool.ErrToolCallParse && (errors.Is(err, providers.ErrServerError) || errors.Is(err, providers.ErrNetwork)) {
+				t.Fatalf("model output classified as retryable: %v", err)
 			}
 		})
 	}

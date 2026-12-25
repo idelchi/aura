@@ -22,6 +22,7 @@ import (
 	"github.com/idelchi/aura/pkg/llm/tool/call"
 	"github.com/idelchi/aura/pkg/llm/usage"
 	"github.com/idelchi/aura/pkg/providers"
+	"github.com/idelchi/aura/pkg/providers/adapter"
 )
 
 // deltaWithReasoning extends the streaming delta with reasoning_content (Qwen3, DeepSeek).
@@ -91,7 +92,7 @@ func (c *Client) Chat(
 	}
 
 	if err := s.Err(); err != nil {
-		if isToolParseError(err) {
+		if adapter.IsToolParseError(err) {
 			return message.Message{}, usage.Usage{}, fmt.Errorf("%w: %w", tool.ErrToolCallParse, err)
 		}
 
@@ -155,13 +156,6 @@ func toFinish(reason string) message.Finish {
 	default:
 		return message.FinishOther
 	}
-}
-
-// isToolParseError recognizes llama.cpp's generated-response parser failure.
-// It can arrive as either an HTTP error or an error event in a successful stream.
-// Other server and transport failures must not trigger tool-format correction.
-func isToolParseError(err error) bool {
-	return strings.Contains(err.Error(), "The model produced output that does not match the expected peg-native format")
 }
 
 // toChatParams converts an aura request to OpenAI Chat Completions format.

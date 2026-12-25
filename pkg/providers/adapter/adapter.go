@@ -326,10 +326,21 @@ func extractSignature(meta fantasy.ProviderMetadata, hint string) string {
 	return fields.Signature
 }
 
+// IsToolParseError recognizes llama.cpp's generated-response rejection in both
+// HTTP errors and stream events, including those relayed by a gateway.
+func IsToolParseError(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "The model produced output that does not match the expected peg-native format")
+}
+
 // MapError converts Fantasy errors to Aura error sentinels.
 func MapError(err error) error {
-	if err == nil {
-		return nil
+	if err == nil || errors.Is(err, tool.ErrToolCallParse) {
+		return err
+	}
+	// Fantasy can wrap an in-stream rejection as a transport failure.
+	// Give the model a correction instead of repeating the same prompt.
+	if IsToolParseError(err) {
+		return fmt.Errorf("%w: %w", tool.ErrToolCallParse, err)
 	}
 	if _, classified := errors.AsType[*providers.StatusError](err); classified || errors.Is(err, providers.ErrNetwork) {
 		return err

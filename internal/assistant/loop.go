@@ -980,6 +980,9 @@ func (a *Assistant) handleParseError(ctx context.Context, err error, retries *in
 		"Error: your previous response contained malformed tool calls that could not be parsed: %s. Retry using the tool-call format and argument schema advertised in this request.",
 		cleanParseError(err),
 	)
+	if a.loop.filterTools(a.agent.Tools).Has("CallTool") {
+		correction += " For a deferred tool, use CallTool with the tool name and arguments."
+	}
 	a.builder.AddRecoveryMessage(ctx, correction)
 	a.send(ui.SyntheticInjected{Header: "Tool-call correction", Content: correction})
 	a.builder.StartAssistant()
