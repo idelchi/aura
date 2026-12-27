@@ -76,6 +76,7 @@ func (a *Assistant) chat(ctx context.Context) (message.Message, error) {
 	tools := agentTools.Schemas()
 
 	req := a.agent.Model.Request(a.resolved.model.Deref())
+	req.SessionID = a.session.manager.RoutingID()
 	req.Messages = history
 	req.Tools = tools
 	req.ResponseFormat = a.agent.ResponseFormat

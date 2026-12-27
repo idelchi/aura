@@ -642,3 +642,51 @@ func TestSummaryShortID(t *testing.T) {
 		})
 	}
 }
+
+func TestRoutingID(t *testing.T) {
+	t.Parallel()
+	m := newManager(t)
+	if err := m.SetName("reviewing"); err != nil {
+		t.Fatal(err)
+	}
+	id := m.RoutingID()
+	if id == "" || id == "reviewing" {
+		t.Fatalf("routing ID %q", id)
+	}
+	saved, err := m.Save("", sampleMeta(), sampleMessages(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Session.RoutingID != id || m.RoutingID() != id {
+		t.Fatal("save changed the route")
+	}
+	m.Fork()
+	if m.RoutingID() == id {
+		t.Fatal("fork retained the parent route")
+	}
+	other := session.NewManager(m.Store())
+	defer other.Close()
+	if _, err = other.Resume("reviewing"); err != nil {
+		t.Fatal(err)
+	}
+	if other.RoutingID() != id {
+		t.Fatal("resume changed the route")
+	}
+	if err = other.SetName("renamed"); err != nil {
+		t.Fatal(err)
+	}
+	if other.RoutingID() != id {
+		t.Fatal("rename changed the route")
+	}
+	child, err := m.Store().Fork("renamed", "child", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = m.Resume(child.Session.ID); err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if m.RoutingID() == id {
+		t.Fatal("stored fork retained the parent route")
+	}
+}

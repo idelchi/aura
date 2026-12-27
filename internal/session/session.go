@@ -89,6 +89,7 @@ type Lineage = automation.Lineage
 
 // Session is a complete conversation snapshot.
 type Session struct {
+	RoutingID string           `json:"routing_id,omitempty"`
 	ID        string           `json:"id"`
 	Title     string           `json:"title"`
 	CreatedAt time.Time        `json:"created_at"`

@@ -24,6 +24,9 @@ type Client struct {
 
 	HTTPClient *http.Client
 
+	SessionHeader string
+	SessionModels []string
+
 	Fantasy        fantasy.Provider
 	FantasyOptions []fantasyopenai.Option
 	ResponsesAPI   func(string) bool
@@ -109,6 +112,9 @@ func (c *Client) Stream(ctx context.Context, req request.Request, call fantasy.C
 	sdkOpts, err := ResponseFormatOptions(req.ResponseFormat, responses)
 	if err != nil {
 		return nil, err
+	}
+	if c.SessionHeader != "" && req.SessionID != "" && (len(c.SessionModels) == 0 || wildcard.MatchAny(req.Model.Name, c.SessionModels...)) {
+		sdkOpts = append(sdkOpts, option.WithHeader(c.SessionHeader, req.SessionID))
 	}
 	if responses {
 		sdkOpts = append(sdkOpts, option.WithMiddleware(reasoningStream))

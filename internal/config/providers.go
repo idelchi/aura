@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/net/http/httpguts"
+
 	"github.com/idelchi/aura/pkg/cache"
 	"github.com/idelchi/aura/pkg/llm/model"
 	"github.com/idelchi/aura/pkg/yamlutil"
@@ -78,6 +80,12 @@ func (r Retry) Delays() (base, maximum time.Duration, err error) {
 	return base, maximum, nil
 }
 
+// SessionHeader sends an opaque conversation identifier on selected chat routes.
+type SessionHeader struct {
+	Header string   `yaml:"header"`
+	Models []string `yaml:"models" validate:"dive,required"`
+}
+
 // Provider represents the configuration for an AI model provider.
 type Provider struct {
 	// URL is the API endpoint for the provider. Optional for providers with default endpoints (e.g., Anthropic).
@@ -90,6 +98,8 @@ type Provider struct {
 	Script string `yaml:"script"`
 	// Headers adds HTTP headers for OpenAI-compatible providers. Values support environment expansion.
 	Headers map[string]string `yaml:"headers"`
+	// Session configures opt-in conversation affinity for OpenAI-compatible gateways.
+	Session *SessionHeader `yaml:"session"`
 	// API selects the wire API for type openai. Empty retains SDK model detection.
 	API string `yaml:"api" validate:"omitempty,oneof=responses chat_completions"`
 	// ReasoningContentModels selects Chat Completions with reasoning_content replay by model glob.
@@ -122,6 +132,16 @@ type Provider struct {
 func (p *Provider) ApplyDefaults() error {
 	if _, _, err := p.Retry.Delays(); err != nil {
 		return err
+	}
+	if s := p.Session; s != nil {
+		if p.Type != "openai" || !httpguts.ValidHeaderFieldName(s.Header) {
+			return fmt.Errorf("session requires an HTTP header name and provider type openai")
+		}
+		for k := range p.Headers {
+			if strings.EqualFold(k, s.Header) {
+				return fmt.Errorf("session header %q is also set in headers", k)
+			}
+		}
 	}
 	if p.API != "" && p.Type != "openai" {
 		return fmt.Errorf("api is only supported for provider type openai, got %q", p.Type)

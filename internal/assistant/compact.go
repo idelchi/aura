@@ -722,6 +722,7 @@ func (a *Assistant) prefixRequest(r FeatureResolution, source message.Messages, 
 			"\nStart your reply with <summary> and end it with </summary>. Put only the handoff inside.",
 	})
 	req := r.summaryRequest(msgs)
+	req.SessionID = a.session.manager.RoutingID()
 	req.Tools = a.loop.filterTools(a.agent.Tools).Schemas()
 	req.DisableToolCalls = true
 	req.Cache = nil // use the same provider cache policy as chat

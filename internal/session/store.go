@@ -325,6 +325,7 @@ func (s *Store) Fork(parentID, childID, title, expectRevision string) (ForkResul
 
 	data, err := patch(parentData, map[string]any{
 		"id":         childID,
+		"routing_id": nil,
 		"title":      title,
 		"created_at": now,
 		"updated_at": now,

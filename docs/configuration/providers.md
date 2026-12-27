@@ -100,6 +100,23 @@ of each assistant message in `reasoning_content`, including messages with tool c
 accept that field. Other models keep the provider's usual API. The patterns match the full model ID sent to the
 gateway, including any routing prefix. They do not affect model discovery or restore reasoning removed by compaction.
 
+For gateways that keep a conversation on one backend, set a session header on the OpenAI-compatible provider.
+
+```yaml
+gateway:
+  type: openai
+  url: https://gateway.example.com/v1
+  session:
+    header: x-bf-session-id
+    models:
+      - auto/*
+```
+
+Aura sends an opaque ID for matching chats. The conversation keeps the same ID across turns, renames, resumes,
+delegated calls and same-model prefix compaction. New sessions and forks get a fresh ID, even if they reuse the same
+filename. Omit `models` to include every chat route. Discovery and separate summary requests omit the header.
+The gateway controls how long it remembers a backend and what happens when that backend fails.
+
 For `type: openrouter`, `url` applies to model discovery, embeddings and streaming chat. Omit it to use
 `https://openrouter.ai/api/v1`, or supply an absolute HTTP(S) base URL for an OpenRouter-compatible gateway, including
 its path prefix. Trailing slashes are accepted; put authentication in `token`, not URL credentials or query parameters.

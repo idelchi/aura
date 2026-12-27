@@ -270,3 +270,34 @@ func TestGatewayGeneratedOutputErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestSessionHeader(t *testing.T) {
+	t.Parallel()
+	for _, api := range []string{"responses", "chat_completions"} {
+		t.Run(api, func(t *testing.T) {
+			t.Parallel()
+			received := make(chan string, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				received <- r.Header.Get("X-Test-Session")
+				http.Error(w, "probe complete", http.StatusBadRequest)
+			}))
+			defer server.Close()
+			client := New(server.URL+"/v1", "test", 3*time.Second, nil, api)
+			client.SessionHeader = "X-Test-Session"
+			client.SessionModels = []string{"auto/*"}
+			for _, tc := range []struct{ model, id, want string }{
+				{"auto/one", "alpha", "alpha"}, {"warm/one", "alpha", ""}, {"auto/one", "", ""}, {"auto/one", "beta", "beta"},
+			} {
+				_, _, _ = client.Chat(t.Context(), request.Request{Model: model.Model{Name: tc.model}, SessionID: tc.id, Messages: message.Messages{{Role: roles.User, Content: "probe"}}}, nil)
+				select {
+				case got := <-received:
+					if got != tc.want {
+						t.Fatalf("%s: header %q, want %q", tc.model, got, tc.want)
+					}
+				default:
+					t.Fatal("no request")
+				}
+			}
+		})
+	}
+}

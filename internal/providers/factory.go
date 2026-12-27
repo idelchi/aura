@@ -87,7 +87,11 @@ func New(provider config.Provider) (Provider, error) {
 	case "llamaswap":
 		p = llamaswap.New(provider.URL, provider.Token, timeout)
 	case "openai":
-		p = openai.New(provider.URL, provider.Token, timeout, provider.Headers, provider.API, provider.ReasoningContentModels...)
+		client := openai.New(provider.URL, provider.Token, timeout, provider.Headers, provider.API, provider.ReasoningContentModels...)
+		if s := provider.Session; s != nil {
+			client.SessionHeader, client.SessionModels = s.Header, s.Models
+		}
+		p = client
 	case "anthropic":
 		p = anthropic.New(provider.URL, provider.Token, timeout)
 	case "google":

@@ -40,3 +40,17 @@ func TestProviderWireAPI(t *testing.T) {
 		})
 	}
 }
+
+func TestSessionHeader(t *testing.T) {
+	t.Parallel()
+	for _, p := range []config.Provider{
+		{Type: "openai", Session: &config.SessionHeader{}},
+		{Type: "openai", Session: &config.SessionHeader{Header: "Bad Header"}},
+		{Type: "openai", Session: &config.SessionHeader{Header: "X-Session"}, Headers: map[string]string{"x-session": "conflict"}},
+		{Type: "anthropic", Session: &config.SessionHeader{Header: "X-Session"}},
+	} {
+		if err := p.ApplyDefaults(); err == nil {
+			t.Fatalf("accepted invalid session config %+v", p)
+		}
+	}
+}

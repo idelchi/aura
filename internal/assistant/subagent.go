@@ -139,6 +139,7 @@ func (a *Assistant) subagentRunner(ctx context.Context, requested string, child 
 	}
 
 	req := active.Request(resolved)
+	req.SessionID = a.session.manager.RoutingID()
 	req.ResponseFormat = role.ResponseFormat
 	return &subagent.Runner{
 		Conversation:     child,

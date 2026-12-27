@@ -28,6 +28,7 @@ type Manager struct {
 	store       *Store
 	active      *Session
 	lease       *Lease
+	routingID   string
 	pendingName string // eager name for the next new session (set via SetName or Begin before first Save)
 	revision    string // revision of the active session as last stored
 	digest      string // content digest of the active session as last stored
@@ -90,6 +91,19 @@ func (m *Manager) Begin() (string, error) {
 	return m.pendingName, nil
 }
 
+// RoutingID remains stable across saves and renames. Separate workspaces can reuse the same session filename.
+func (m *Manager) RoutingID() string {
+	if m == nil {
+		return ""
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.routingID == "" {
+		m.routingID = newID()
+	}
+	return m.routingID
+}
+
 // Save persists the current conversation state. If a session is already active
 // (previously saved or resumed), it updates that session; otherwise creates a new one.
 // Content identical to the stored revision is not rewritten.
@@ -125,6 +139,7 @@ func (m *Manager) Save(title string, meta Meta, msgs message.Messages, todos *to
 		candidate = *m.active
 	}
 
+	candidate.RoutingID = m.routingID
 	candidate.Title = title
 	candidate.Meta = meta
 	candidate.Messages = slices.Clone(msgs.ForSave())
@@ -204,6 +219,7 @@ func (m *Manager) Resume(id string) (*Session, error) {
 	}
 
 	m.active = session
+	m.routingID = session.RoutingID
 	m.pendingName = ""
 	m.revision = rev
 	m.digest = digest
@@ -227,6 +243,7 @@ func (m *Manager) Fork() {
 	m.release()
 
 	m.active = nil
+	m.routingID = ""
 	m.pendingName = ""
 	m.revision = ""
 	m.digest = ""

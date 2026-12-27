@@ -12,6 +12,8 @@ import (
 
 // Request represents a chat completion request.
 type Request struct {
+	// SessionID identifies a conversation to an opt-in gateway. It is independent of user-assigned filenames.
+	SessionID string
 	// Model is the LLM model to use.
 	Model model.Model
 	// Think configures reasoning mode (nil=unset, false=off, true=on, "auto"=server default, other strings=explicit effort).
