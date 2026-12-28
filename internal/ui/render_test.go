@@ -53,6 +53,35 @@ func TestStreamWordBoundaries(t *testing.T) {
 	}
 }
 
+func TestStreamThinkingPadding(t *testing.T) {
+	t.Parallel()
+	for _, split := range []bool{false, true} {
+		var screen, log strings.Builder
+		s := Stream{screen: &screen, log: &log, size: func() (int, int, error) { return 40, 24, nil }}
+		var tracker PartTracker
+		hints := DisplayHints{Verbose: true}
+		body := "Check the route.\n\n  Try again."
+		raw := body + strings.Repeat("\r\n", 17) + " \t"
+		chunks := []string{raw}
+		if split {
+			chunks = strings.Split(raw, "")
+		}
+		p := part.Part{Type: part.Thinking}
+		for _, chunk := range chunks {
+			p.Text += chunk
+			s.Render(io.Discard, tracker.Updated(p), p, hints, "Aura: ")
+		}
+		tool := part.Part{Type: part.Tool, Call: &call.Call{State: call.Running, Name: "Read"}}
+		s.Render(io.Discard, tracker.Added(tool), tool, hints, "Aura: ")
+		if got := ansi.Strip(screen.String()); !strings.Contains(got, body+"\n  [Tool: Read]") {
+			t.Errorf("split=%t: terminal = %q", split, got)
+		}
+		if !strings.Contains(log.String(), raw) {
+			t.Errorf("split=%t: changed transcript = %q", split, log.String())
+		}
+	}
+}
+
 func TestStreamResizeAndTool(t *testing.T) {
 	t.Parallel()
 	var screen, log strings.Builder

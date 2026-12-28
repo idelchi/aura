@@ -117,8 +117,15 @@ func (s *Stream) Render(out io.Writer, d Delta, p part.Part, hints DisplayHints,
 	// before it too, until the wrapper knows if they fit on this row.
 	s.pending += d.Text
 	end := strings.LastIndexAny(s.pending, " \t\n") + 1
-	end = len(strings.TrimRight(s.pending[:end], " \t"))
-	if end == 0 && ansi.StringWidth(s.pending) > width {
+	// A reasoning stream can end with many blank lines. Keep them pending
+	// until another word confirms they separate paragraphs.
+	space, word := " \t", s.pending
+	if s.thinking {
+		space += "\r\n"
+		word = strings.TrimLeft(word, space)
+	}
+	end = len(strings.TrimRight(s.pending[:end], space))
+	if end == 0 && ansi.StringWidth(word) > width {
 		// An unbroken identifier or script without spaces must still progress.
 		end = len(s.pending)
 	}
@@ -133,6 +140,9 @@ func (s *Stream) Render(out io.Writer, d Delta, p part.Part, hints DisplayHints,
 func (s *Stream) Finish() {
 	if s == nil {
 		return
+	}
+	if s.thinking {
+		s.pending = strings.TrimRight(s.pending, " \t\r\n")
 	}
 	if s.pending != "" || s.source.Len() > 0 {
 		s.write(s.pending, true)
