@@ -216,7 +216,8 @@ Injectors are plugins that fire at specific points in the assistant loop and inj
 | `loop-detection`          | AfterToolExecution, BeforeChat | Warns on repeated calls and bounds identical failures                                                   |
 | `failure-circuit-breaker` | AfterToolExecution | Warns after consecutive failures (default 3)                                            |
 
-Example injectors ship under `.aura/plugins/injectors/` and are not installed by `aura init`. Copy them to your own `.aura/plugins/` directory to activate them.
+The standard examples live in `plugins/injectors/`. Install `plugins/optional/tool-cycles` separately to check
+sequences of successful calls. See [Plugins]({{ site.baseurl }}/features/plugins#managing-plugins) for installation.
 
 ### Conditions
 

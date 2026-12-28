@@ -397,6 +397,9 @@ func (a *Assistant) processInputs(ctx context.Context, inputs []ui.UserInput, op
 		state := a.InjectorState()
 
 		// INJECTION POINT 1: BeforeChat.
+		if opts.optional && !strings.EqualFold(opts.backup, a.agent.Name) {
+			state.Backup = opts.backup
+		}
 		beforeChatInjections := a.tools.injectors.RunBeforeChat(ctx, state)
 
 		if err := injectionStop(injector.Bases(beforeChatInjections)); err != nil {

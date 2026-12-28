@@ -211,11 +211,15 @@ Set `failure_limit: 0` for warnings only. An [optional task prompt](../commands/
 can hand off to a backup. The backup sees the conversation and starts its own tool history for injectors.
 Turn-wide receipts, successful tool counts and restrictions survive the switch.
 
+`BeforeChatContext.Backup` names the available recovery agent. It is empty without an eligible backup or after
+the switch. The separately installed [tool-cycles](https://github.com/idelchi/aura/tree/main/plugins/optional/tool-cycles)
+injector uses this to choose between handing off a repeated sequence and restricting just the tools involved.
+
 Every hook receives a base `sdk.Context` with runtime state (agent, mode, tokens, model info, session stats, tool history) plus timing-specific fields:
 
 | Context                   | Extra Fields                                                                                  |
 | ------------------------- | --------------------------------------------------------------------------------------------- |
-| `BeforeChatContext`       | _(base context only)_                                                                         |
+| `BeforeChatContext`       | `Backup` (available recovery agent, if any)                                                     |
 | `StreamContext`           | `Text string`, `Thinking bool`, `Retries int`                                                   |
 | `AfterResponseContext`    | `Content string`, `Thinking string`, `Calls []ToolCall`                                       |
 | `BeforeToolContext`       | `ToolName string`, `Arguments map[string]any`                                                 |
@@ -340,6 +344,7 @@ The repository includes plugin source under `plugins/` (not installed by `aura i
 | `done-reminder`           | AfterResponse      | Reminds LLM to call Done when stopping             |
 | `repetition`              | OnStream           | Retries reasoning stuck in an exact cycle          |
 | `loop-detection`          | AfterToolExecution, BeforeChat | Warns on repeated calls and bounds identical failures              |
+| `tool-cycles` (optional)  | AfterToolExecution, BeforeChat | Detects repeated sequences of successful calls                    |
 | `failure-circuit-breaker` | AfterToolExecution | Warns after consecutive failures (default 3)       |
 
 **Diagnostics:**

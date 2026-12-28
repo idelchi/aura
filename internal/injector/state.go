@@ -83,6 +83,7 @@ type SessionState struct {
 // State provides context about the current conversation state.
 type State struct {
 	Iteration    int
+	Backup       string // remaining optional handoff, populated for BeforeChat
 	ToolHistory  []ToolCall
 	Response     ResponseState
 	HasToolCalls bool

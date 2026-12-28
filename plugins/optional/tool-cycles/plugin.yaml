@@ -1,0 +1,4 @@
+description: Detect repeated sequences of successful tool calls.
+config:
+  cycles: 12
+  max_period: 4

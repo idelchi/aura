@@ -38,9 +38,9 @@ var timingRegistry = []timingEntry{
 
 			return nil
 		},
-		dispatch: func(h *Hook, ctx context.Context, _ *injector.State, sdkCtx sdk.Context) (sdk.Result, error) {
+		dispatch: func(h *Hook, ctx context.Context, state *injector.State, sdkCtx sdk.Context) (sdk.Result, error) {
 			return safeCall(func() (sdk.Result, error) {
-				return h.beforeChat(ctx, sdk.BeforeChatContext{Context: sdkCtx})
+				return h.beforeChat(ctx, sdk.BeforeChatContext{Context: sdkCtx, Backup: state.Backup})
 			})
 		},
 	},

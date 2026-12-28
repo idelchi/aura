@@ -227,6 +227,8 @@ type Context struct {
 // BeforeChatContext is passed to BeforeChat hooks.
 type BeforeChatContext struct {
 	Context
+	// Backup is the agent that can still take over this reply, or empty if none.
+	Backup string
 }
 
 // StreamContext is a snapshot of a single, still uncommitted reply.

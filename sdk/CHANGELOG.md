@@ -2,6 +2,7 @@
 
 ## 0.0.1 (unreleased)
 
+- `BeforeChatContext.Backup` names the agent still available for recovery. It is empty after a handoff.
 - `BeforeChat` can signal `RequestModification.Exhausted` to hand an optional reply to its backup. Tool history includes
   argument and availability failures and starts fresh for the backup.
 - `OnStream` can inspect an in-progress reply and retry, report exhausted recovery or stop the turn unconditionally.
