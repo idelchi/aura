@@ -596,7 +596,7 @@ func (a *Assistant) processInputs(ctx context.Context, inputs []ui.UserInput, op
 			}
 
 			if !skipResponse {
-				a.recordResponse(TurnResponse{Agent: a.agent.Name, Content: response.Content})
+				a.recordResponse(TurnResponse{Agent: a.agent.Name, Content: response.Content, Finish: response.Finish})
 			}
 			a.finalizeTurn()
 

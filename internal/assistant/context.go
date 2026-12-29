@@ -16,6 +16,7 @@ import (
 	"github.com/idelchi/aura/internal/stats"
 	"github.com/idelchi/aura/internal/todo"
 	"github.com/idelchi/aura/internal/ui"
+	"github.com/idelchi/aura/pkg/llm/message"
 	"github.com/idelchi/aura/pkg/llm/model"
 	"github.com/idelchi/aura/pkg/llm/tool"
 	"github.com/idelchi/aura/pkg/providers"
@@ -189,6 +190,7 @@ func (a *Assistant) SetReadBeforePolicy(p tool.ReadBeforePolicy) error {
 type TurnResponse struct {
 	Agent     string
 	Content   string
+	Finish    message.Finish // Reported by the provider for the final response.
 	Tools     map[string]int // Successful calls by tool name in this turn.
 	Exhausted bool           // An optional prompt ran out of recovery attempts without an answer.
 }

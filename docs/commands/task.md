@@ -152,6 +152,7 @@ Runtime variables:
 | `.Context.Percent` | Runtime | Percentage used as a floating-point number, or zero if the window is unknown |
 | `.Response.Content` | Runtime | Final text of the most recent model turn |
 | `.Response.Agent` | Runtime | Last agent to attempt the response |
+| `.Response.Finish` | Runtime | Provider finish reason for the final reply, empty if unreported |
 | `.Response.Tools` | Runtime | Successful calls by tool name during the most recent turn |
 | `.Response.Exhausted` | Runtime | An optional prompt exhausted recovery without an answer |
 | `.Item`      | Foreach only | Current line content               |
@@ -251,6 +252,10 @@ reasoning settings. Task-wide tool filters still apply across sessions.
 clears when the next model turn, task, loop item or retry begins. It excludes reasoning, intermediate tool calls and
 the resumed session's previous answers. Prefix interpolated text with your own instructions to keep the answer from
 becoming a command. Use `shellQuote` for shell arguments.
+
+Use `$[[ if .Response.Finish.IsCutOff ]]...$[[ end ]]` to request a shorter answer when the provider reports a length
+limit. `.Response.Finish.IsReported` distinguishes a reported reason from a missing one. A missing reason gives no
+guarantee of completeness. Intermediate tool calls do not determine the final reply's finish reason.
 
 Use `$[[ if not (index .Response.Tools "Read") ]]...$[[ end ]]` to ask for a missing check. A missing count is zero.
 Counts use the target name for deferred calls and count a top-level batch as `Batch`. They include completed work

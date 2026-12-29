@@ -156,7 +156,7 @@ func (a *Assistant) chat(ctx context.Context) (message.Message, error) {
 		Tools:    toolsTokens,
 	}
 
-	debug.Log("[chat] response tokens: %s", response.Tokens)
+	debug.Log("[chat] response tokens: %s finish=%s", response.Tokens, response.Finish)
 
 	// Accumulate token usage
 	a.session.usage.Add(usageData)

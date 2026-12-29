@@ -30,9 +30,9 @@ func TestTaskHandoff(t *testing.T) {
 	}
 	write("config/features/quiet.yaml", "title:\n  disabled: true\nsnapshot:\n  disabled: true\n")
 	for agent, steps := range map[string]string{
-		"worker": `{"content":"ready"},{"content":"fixed"}`,
+		"worker": `{"content":"ready","finish":"unreported"},{"content":"fixed"}`,
 		"reviewer": `{"calls":[{"name":"Ls","args":{"path":"."}},{"name":"Read","args":{"path":"missing.txt"}}]},
-		             {"content":"REVISE"},{"content":"PASS"}`,
+		             {"content":"REVISE","finish":"length"},{"content":"PASS"}`,
 	} {
 		write(agent+".json", `{"models":[{"name":"script","context":32768}],"steps":[`+steps+`]}`)
 		write("config/providers/"+agent+".yaml", fmt.Sprintf("%s:\n  type: script\n  script: %s/%s.json\n", agent, filepath.ToSlash(home), agent))
@@ -52,23 +52,27 @@ func TestTaskHandoff(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	run(task.Task{Name: "build", Agent: "worker", Session: "work", Commands: []string{"Build."}})
+	run(task.Task{Name: "build", Agent: "worker", Session: "work", Commands: []string{
+		"Build.",
+		`{{ if or .Response.Finish.IsReported .Response.Finish.IsCutOff }}{{ fail "invented finish" }}{{ end }}`,
+	}})
 	run(task.Task{
 		Name: "review", Agent: "reviewer", Session: "review",
 		ForEach: &task.ForEach{Shell: "printf '1\\n2\\n3\\n4\\n'", Retries: 1},
 		Commands: []string{
-			`{{ if or .Response.Content .Response.Tools }}{{ fail "stale response" }}{{ end }}`,
+			`{{ if or .Response.Content .Response.Tools .Response.Finish.IsReported }}{{ fail "stale response" }}{{ end }}`,
 			`{{ if eq .Item "1" }}/continue{{ end }}`,
 			`{{ if ne .Item "2" }}/resume review{{ end }}`,
 			"Review.",
 			`{{ if eq .Response.Content "PASS" }}/break{{ end }}`,
 			`{{ if ne .Context.Max 16384 }}{{ fail "wrong reviewer context" }}{{ end }}`,
 			"/resume work",
+			`{{ if not .Response.Finish.IsCutOff }}{{ fail "lost length limit" }}{{ end }}`,
 			`{{ if or (ne .Context.Max 32768) (le .Context.Used 0) (le .Context.Percent 0.0) }}{{ fail "wrong worker context" }}{{ end }}`,
 			`{{ if or (ne (index .Response.Tools "Ls") 1) (index .Response.Tools "Read") }}{{ fail "wrong tool counts" }}{{ end }}`,
 			"Feedback from {{ .Response.Agent }}: {{ .Response.Content }}",
 		},
-		Finally: []string{`{{ if or (ne .Response.Content "PASS") .Response.Tools }}{{ fail "wrong final response" }}{{ end }}`},
+		Finally: []string{`{{ if or (ne .Response.Content "PASS") .Response.Tools (ne .Response.Finish "stop") }}{{ fail "wrong final response" }}{{ end }}`},
 		Post:    []string{`{{ if or (ne .Result.Completed 3) (ne .Result.Unprocessed 1) (ne (index .Result.Items 1).Metrics.Iterations 3) }}{{ fail .Result.Summary }}{{ end }}`},
 	})
 	store := session.NewStore(filepath.Join(home, "sessions"))
