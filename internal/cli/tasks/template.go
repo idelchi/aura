@@ -16,6 +16,7 @@ func runtimeData(asst *assistant.Assistant, t task.Task, vars map[string]string)
 	data.Vars = config.ToAnyMap(vars)
 	result := t.TemplateContext(vars)
 	maps.Copy(result, data.Context())
+	result["Context"] = asst.Status().Tokens
 	result["Response"] = asst.LastResponse()
 	return result
 }

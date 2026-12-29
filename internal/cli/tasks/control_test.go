@@ -36,7 +36,8 @@ func TestTaskHandoff(t *testing.T) {
 	} {
 		write(agent+".json", `{"models":[{"name":"script","context":32768}],"steps":[`+steps+`]}`)
 		write("config/providers/"+agent+".yaml", fmt.Sprintf("%s:\n  type: script\n  script: %s/%s.json\n", agent, filepath.ToSlash(home), agent))
-		write("config/agents/"+agent+".md", fmt.Sprintf("---\nname: %s\nmodel:\n  provider: %s\n  name: script\n  context: 32768\n---\nYou are %s.\n", agent, agent, agent))
+		window := map[string]int{"worker": 32768, "reviewer": 16384}[agent]
+		write("config/agents/"+agent+".md", fmt.Sprintf("---\nname: %s\nmodel:\n  provider: %s\n  name: script\n  context: %d\n---\nYou are %s.\n", agent, agent, window, agent))
 	}
 	run := func(def task.Task) {
 		t.Helper()
@@ -61,7 +62,9 @@ func TestTaskHandoff(t *testing.T) {
 			`{{ if ne .Item "2" }}/resume review{{ end }}`,
 			"Review.",
 			`{{ if eq .Response.Content "PASS" }}/break{{ end }}`,
+			`{{ if ne .Context.Max 16384 }}{{ fail "wrong reviewer context" }}{{ end }}`,
 			"/resume work",
+			`{{ if or (ne .Context.Max 32768) (le .Context.Used 0) (le .Context.Percent 0.0) }}{{ fail "wrong worker context" }}{{ end }}`,
 			`{{ if or (ne (index .Response.Tools "Ls") 1) (index .Response.Tools "Read") }}{{ fail "wrong tool counts" }}{{ end }}`,
 			"Feedback from {{ .Response.Agent }}: {{ .Response.Content }}",
 		},

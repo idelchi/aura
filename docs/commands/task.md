@@ -147,6 +147,9 @@ Runtime variables:
 | `.Workdir`   | All          | Effective working directory        |
 | `.LaunchDir` | All          | Directory where aura was invoked   |
 | `.Date`      | All          | Trigger time (filesystem-friendly) |
+| `.Context.Used` | Runtime | Input tokens for the active conversation, estimated until usage is available |
+| `.Context.Max` | Runtime | Active model's context window in tokens, or zero if unknown |
+| `.Context.Percent` | Runtime | Percentage used as a floating-point number, or zero if the window is unknown |
 | `.Response.Content` | Runtime | Final text of the most recent model turn |
 | `.Response.Agent` | Runtime | Last agent to attempt the response |
 | `.Response.Tools` | Runtime | Successful calls by tool name during the most recent turn |
@@ -160,6 +163,16 @@ Tasks also expose the shared [prompt context](../configuration/prompts):
 Model and provider metadata are available before inference, including explicit CLI selection. Runtime expressions
 are evaluated immediately before each command or hook phase, so a preceding `/model` or `/agent` change is visible
 to subsequent commands and to `post`. Task `env:` values are resolved once during setup.
+
+After `/resume`, `.Context` describes the resumed session. A task can make room before sending a new assignment
+while still using the previous agent's `.Response` in the next command.
+
+```yaml
+commands:
+  - /resume work
+  - '$[[ if ge .Context.Percent 75.0 ]]/compact$[[ end ]]'
+  - 'Check these findings and fix confirmed problems. $[[ .Response.Content ]]'
+```
 
 Shared field names are reserved. Custom task variables and expanded task environment remain available by their
 existing top-level keys and through `.Vars` (for example `.Vars.Model` if a custom key collides with `.Model`).
