@@ -342,7 +342,7 @@ The repository includes plugin source under `plugins/` (not installed by `aura i
 | `todo-not-finished`       | AfterResponse      | Warns if todos incomplete and no tool calls        |
 | `empty-response`          | AfterResponse      | Handles empty LLM responses                        |
 | `done-reminder`           | AfterResponse      | Reminds LLM to call Done when stopping             |
-| `repetition`              | OnStream           | Retries reasoning stuck in an exact cycle          |
+| `repetition`              | OnStream           | Retries looping reasoning or visible answers       |
 | `loop-detection`          | AfterToolExecution, BeforeChat | Warns on repeated calls and bounds identical failures              |
 | `tool-cycles` (optional)  | AfterToolExecution, BeforeChat | Detects repeated sequences of successful calls                    |
 | `failure-circuit-breaker` | AfterToolExecution | Warns after consecutive failures (default 3)       |

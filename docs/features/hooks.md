@@ -212,7 +212,7 @@ Injectors are plugins that fire at specific points in the assistant loop and inj
 | `todo-not-finished`       | AfterResponse      | Warns if todos incomplete and no tool calls                                             |
 | `empty-response`          | AfterResponse      | Handles empty LLM responses                                                             |
 | `done-reminder`           | AfterResponse      | Reminds LLM to call Done tool when stopping                                             |
-| `repetition`              | OnStream           | Discards looping reasoning and requests a fresh reply                                   |
+| `repetition`              | OnStream           | Discards looping reasoning or answers and requests a fresh reply                        |
 | `loop-detection`          | AfterToolExecution, BeforeChat | Warns on repeated calls and bounds identical failures                                                   |
 | `failure-circuit-breaker` | AfterToolExecution | Warns after consecutive failures (default 3)                                            |
 

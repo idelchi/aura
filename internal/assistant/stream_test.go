@@ -93,7 +93,7 @@ func TestStreamHandoff(t *testing.T) {
 				if name == "Test" || exhaust {
 					steps = nil
 					for range 4 {
-						steps = append(steps, map[string]string{"thinking": strings.Repeat("Drifting. ", 48)})
+						steps = append(steps, map[string]string{"content": strings.Repeat("(I'll use the `Write` tool).\n\n", 24)})
 					}
 				}
 				data, err := json.Marshal(map[string]any{"steps": steps, "models": []any{map[string]any{"name": "script", "context": 32768}}})
@@ -120,7 +120,7 @@ func TestStreamHandoff(t *testing.T) {
 				t.Fatalf("mode=%q response=%+v", a.agent.Mode, got)
 			}
 			history, _ := json.Marshal(a.builder.History())
-			if strings.Count(string(history), "Pitch an idea") != 1 || strings.Contains(string(history), "Drifting.") {
+			if strings.Count(string(history), "Pitch an idea") != 1 || strings.Contains(string(history), "I'll use the") {
 				t.Fatal("replayed input or retained rejected output")
 			}
 		})

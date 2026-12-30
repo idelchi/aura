@@ -161,7 +161,7 @@ plugins:
         repetitions: 8           # consecutive exact copies
         min_bytes: 320           # minimum length of the repeated span
         retries: 3               # stop immediately at zero
-        content: false           # also check answers when true
+        content: true            # set to false to check only reasoning
       todo-reminder:
         interval: 10             # remind every 10 iterations instead of default 20
       session-stats:
