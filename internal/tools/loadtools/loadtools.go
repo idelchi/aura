@@ -27,9 +27,9 @@ func (c Catalog) Register(tools *tool.Tools) {
 	}
 	tools.Add(&Tool{Base: tool.Base{Text: tool.Text{
 		Description: "Look up deferred tool schemas by name or glob.",
-		Usage:       "Read the returned parameters, then use CallTool. Repeat the lookup if you need the schema again.",
+		Usage:       "Use CallTool for deferred schemas. Invoke tools marked direct by name.",
 		Examples:    `{"tools":["Vision","mcp__portainer__*"]}`,
-	}}, catalog: c})
+	}}, catalog: c, direct: tools.Names()})
 	tools.Add(&Proxy{Base: tool.Base{Text: tool.Text{
 		Description: "Invoke one deferred tool by its exact name.",
 		Usage:       "Check the schema with LoadTools before guessing parameters. Pass an object in arguments, or {} for no parameters.",
@@ -45,6 +45,7 @@ type Inputs struct {
 type Tool struct {
 	tool.Base
 	catalog Catalog
+	direct  []string
 }
 
 func (*Tool) Name() string          { return "LoadTools" }
@@ -58,9 +59,23 @@ func (t *Tool) Execute(_ context.Context, args map[string]any) (string, error) {
 		return "", err
 	}
 	var result strings.Builder
+	var direct []string
+	for _, name := range t.direct {
+		if wildcard.MatchAny(name, params.Tools...) {
+			direct = append(direct, name)
+		}
+	}
+	if len(direct) > 0 {
+		fmt.Fprintf(&result, "Call these tools directly by name: %s.\n", strings.Join(direct, ", "))
+	}
+	var deferred bool
 	for _, d := range t.catalog.Deferred {
 		if !wildcard.MatchAny(d.Name(), params.Tools...) {
 			continue
+		}
+		if !deferred {
+			result.WriteString("Use CallTool with name and arguments for these tools:\n")
+			deferred = true
 		}
 		s := d.Schema()
 		parameters, err := parametersJSON(s)
@@ -75,7 +90,7 @@ func (t *Tool) Execute(_ context.Context, args map[string]any) (string, error) {
 	if result.Len() == 0 {
 		return "No matching deferred tools. Available: " + strings.Join(t.catalog.Deferred.Names(), ", "), nil
 	}
-	return "Use CallTool with name and arguments for these tools:\n" + result.String(), nil
+	return result.String(), nil
 }
 
 func parametersJSON(schema tool.Schema) ([]byte, error) {
@@ -132,6 +147,9 @@ func Resolve(tools tool.Tools, tc call.Call) (tool.Tool, call.Call, error) {
 	}
 	target, err := p.catalog.Deferred.Get(input.Name)
 	if err != nil {
+		if tools.Has(input.Name) && input.Name != p.Name() {
+			return nil, tc, fmt.Errorf("call %q directly by name", input.Name)
+		}
 		return nil, tc, fmt.Errorf("%q is not a deferred tool for this agent", input.Name)
 	}
 	tc.Name, tc.Arguments = input.Name, input.Arguments
