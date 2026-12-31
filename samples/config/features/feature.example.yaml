@@ -157,6 +157,9 @@ plugins:
     local:                       # per-plugin overrides keyed by plugin name
       failure-circuit-breaker:
         max_failures: 5
+      loop-detection:
+        success_limit: 0         # 2 or more restricts identical successful calls and hands off if a backup is set
+        success_limits: {}       # exact tool overrides, e.g. {Glob: 12, Status: 0}
       repetition:
         repetitions: 8           # consecutive exact copies
         min_bytes: 320           # minimum length of the repeated span

@@ -205,6 +205,12 @@ invoke unavailable tools. The [loop detector](https://github.com/idelchi/aura/tr
 checks for unchanged results before warning. Its `windows` map overrides the default `window` per tool. Opting into
 `disable_tool` counts repeated successful requests even when their results differ.
 
+For identical successful results, `success_limit` opts into turn-local recovery (default `0`, disabled).
+Set it to at least two or use `success_limits` for individual tool names. At the limit the plugin disables just
+that tool until the next user turn. If an optional prompt has a backup, it also hands off the pending reply.
+Otherwise the current agent can finish using the remaining tools. Leave polling tools exempt when an unchanged
+result is expected.
+
 Rejected arguments and unavailable tools enter tool history as failures without spending execution budgets.
 After six identical consecutive failures, `loop-detection` signals `RequestModification.Exhausted` in `BeforeChat`.
 Set `failure_limit: 0` for warnings only. An [optional task prompt](../commands/task.md#handing-work-between-sessions)
@@ -343,7 +349,7 @@ The repository includes plugin source under `plugins/` (not installed by `aura i
 | `empty-response`          | AfterResponse      | Handles empty LLM responses                        |
 | `done-reminder`           | AfterResponse      | Reminds LLM to call Done when stopping             |
 | `repetition`              | OnStream           | Retries looping reasoning or visible answers       |
-| `loop-detection`          | AfterToolExecution, BeforeChat | Warns on repeated calls and bounds identical failures              |
+| `loop-detection`          | AfterToolExecution, BeforeChat | Bounds identical failures and optionally repeated successes         |
 | `tool-cycles` (optional)  | AfterToolExecution, BeforeChat | Detects repeated sequences of successful calls                    |
 | `failure-circuit-breaker` | AfterToolExecution | Warns after consecutive failures (default 3)       |
 

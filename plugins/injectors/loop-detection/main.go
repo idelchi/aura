@@ -15,15 +15,20 @@ func AfterToolExecution(_ context.Context, ctx sdk.AfterToolContext) (sdk.Result
 		return sdk.Result{}, nil
 	}
 	ref := ctx.ToolHistory[n-1]
-	window := 2
-	if v, ok := ctx.PluginConfig["window"].(int); ok {
-		window = v
-	}
-	if windows, ok := ctx.PluginConfig["windows"].(map[string]any); ok {
-		if v, ok := windows[ref.Name].(int); ok {
-			window = v
+	limit := threshold(ctx.Context, ref.Name, "success_limit")
+	if ref.Error == "" && repeated(ctx.ToolHistory, limit) {
+		if repeated(ctx.ToolHistory, limit+1) {
+			return sdk.Result{}, nil
 		}
+		return sdk.Result{
+			Role:         sdk.RoleUser,
+			DisableTools: []string{ref.Name},
+			Message: fmt.Sprintf("%s returned the same result for %d identical calls. It is disabled for this turn. "+
+				"Use the result you have, try another tool or report what remains unverified.", ref.Name, limit),
+		}, nil
 	}
+
+	window := threshold(ctx.Context, ref.Name, "window")
 	if window < 2 {
 		window = 2
 	}
@@ -33,17 +38,12 @@ func AfterToolExecution(_ context.Context, ctx sdk.AfterToolContext) (sdk.Result
 	}
 
 	// Strict retrieval budgets count successful calls even if the source changed.
-	unchanged := true
-	successful := ref.Error == ""
-	for i := n - 2; i >= n-window; i-- {
-		entry := ctx.ToolHistory[i]
-		if entry.Name != ref.Name || entry.ArgsJSON != ref.ArgsJSON {
-			return sdk.Result{}, nil
+	if disable, _ := ctx.PluginConfig["disable_tool"].(bool); disable && ref.Error == "" {
+		for _, call := range ctx.ToolHistory[n-window : n-1] {
+			if call.Name != ref.Name || call.ArgsJSON != ref.ArgsJSON || call.Error != "" {
+				return sdk.Result{}, nil
+			}
 		}
-		unchanged = unchanged && entry.Result == ref.Result && entry.Error == ref.Error
-		successful = successful && entry.Error == ""
-	}
-	if disable, _ := ctx.PluginConfig["disable_tool"].(bool); disable && successful {
 		return sdk.Result{
 			Message:      fmt.Sprintf("The tool %q repeated the same executed call %d times and is disabled for this turn. Assess the evidence already returned. Execution with omitted output is not readable evidence. If evidence is insufficient, state that limitation; do not claim missing work was completed.", ref.Name, window),
 			Prefix:       "[SYSTEM FEEDBACK]: ",
@@ -51,7 +51,8 @@ func AfterToolExecution(_ context.Context, ctx sdk.AfterToolContext) (sdk.Result
 		}, nil
 	}
 
-	if !unchanged {
+	// With escalation enabled, don't reinforce the loop by echoing the same warning on every retry.
+	if !repeated(ctx.ToolHistory, window) || (ref.Error == "" && limit >= 2 && repeated(ctx.ToolHistory, window+1)) {
 		return sdk.Result{}, nil
 	}
 	return sdk.Result{
@@ -60,29 +61,53 @@ func AfterToolExecution(_ context.Context, ctx sdk.AfterToolContext) (sdk.Result
 	}, nil
 }
 
-// BeforeChat distinguishes an explicit availability policy from a recoverable failure loop.
+// BeforeChat offers a backup the pending reply after restricting the looping tool.
 func BeforeChat(_ context.Context, ctx sdk.BeforeChatContext) (sdk.Result, error) {
 	if unavailable(ctx) {
 		return sdk.Result{Stop: "repeated requests for unavailable tools"}, nil
 	}
 
+	if len(ctx.ToolHistory) == 0 {
+		return sdk.Result{}, nil
+	}
+	last := ctx.ToolHistory[len(ctx.ToolHistory)-1]
 	limit, _ := ctx.PluginConfig["failure_limit"].(int)
-	n := len(ctx.ToolHistory)
-	if limit < 2 || n < limit {
-		return sdk.Result{}, nil
-	}
-	last := ctx.ToolHistory[n-1]
+	reason := "%s failed identically %d times"
 	if last.Error == "" {
-		return sdk.Result{}, nil
-	}
-	for _, call := range ctx.ToolHistory[n-limit : n-1] {
-		if call.Name != last.Name || call.ArgsJSON != last.ArgsJSON || call.Error != last.Error || call.Result != last.Result {
+		if ctx.Backup == "" {
 			return sdk.Result{}, nil
 		}
+		limit = threshold(ctx.Context, last.Name, "success_limit")
+		reason = "%s returned identical results %d times"
+	}
+	if !repeated(ctx.ToolHistory, limit) {
+		return sdk.Result{}, nil
 	}
 	return sdk.Result{Request: &sdk.RequestModification{
-		Exhausted: fmt.Sprintf("%s failed identically %d times", last.Name, limit),
+		Exhausted: fmt.Sprintf(reason, last.Name, limit),
 	}}, nil
+}
+
+func threshold(ctx sdk.Context, name, key string) int {
+	overrides, _ := ctx.PluginConfig[key+"s"].(map[string]any)
+	if limit, ok := overrides[name].(int); ok {
+		return limit
+	}
+	limit, _ := ctx.PluginConfig[key].(int)
+	return limit
+}
+
+func repeated(history []sdk.ToolCall, limit int) bool {
+	if limit < 2 || len(history) < limit {
+		return false
+	}
+	last := history[len(history)-1]
+	for _, call := range history[len(history)-limit : len(history)-1] {
+		if call.Name != last.Name || call.ArgsJSON != last.ArgsJSON || call.Error != last.Error || call.Result != last.Result {
+			return false
+		}
+	}
+	return true
 }
 
 func unavailable(ctx sdk.BeforeChatContext) bool {

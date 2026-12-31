@@ -13,6 +13,24 @@ windows:
   advance: 4
 ```
 
+Set `success_limit` to at least 2 to recover from repeated successful calls with the same tool, arguments and
+result. A change to any of those or a failed call breaks the streak. The default is `0` (off). The optional
+`success_limits` map overrides the limit by exact tool name. For example, to restrict repeated file searches
+while allowing a status tool to poll indefinitely, use the following plugin config.
+
+```yaml
+success_limit: 12
+success_limits:
+  Glob: 6
+  Status: 0
+```
+
+With recovery enabled, the advisory fires once at `window` if it comes before the limit. At the limit, Aura removes
+that tool for the rest of the user turn. An [optional task prompt](../../../docs/commands/task.md#handing-work-between-sessions)
+with a backup hands the pending reply to that agent before the next model request. Otherwise the current agent can
+use other tools or report its findings. The conversation and completed work survive the switch. Restrictions reset
+on the next user turn. Calls already issued in a batch can still finish.
+
 `disable_tool: true` enforces a stricter retrieval policy. It disables the tool for this turn after the configured
 number of successful calls with identical arguments, even if the result changed. This suits repeated log retrieval.
 Failures never disable the tool. Avoid this option for polling and interactive controls.

@@ -1,10 +1,80 @@
 package loop_detection
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/idelchi/aura/sdk"
 )
+
+func TestIdenticalSuccesses(t *testing.T) {
+	call := sdk.ToolCall{Name: "Glob", ArgsJSON: `{"pattern":"tests/rules.gd"}`, Result: "tests/rules.gd"}
+	for _, tc := range []struct {
+		name   string
+		limit  int
+		backup string
+	}{
+		{"advisory", 0, "Backup"},
+		{"same agent", 4, ""},
+		{"handoff", 4, "Backup"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := sdk.BeforeChatContext{Backup: tc.backup}
+			ctx.PluginConfig = map[string]any{"success_limit": tc.limit}
+			for i := 1; i <= 5; i++ {
+				ctx.ToolHistory = append(ctx.ToolHistory, call)
+				after, err := AfterToolExecution(t.Context(), sdk.AfterToolContext{Context: ctx.Context})
+				wantMessage := i == 2 || i == tc.limit || (tc.limit == 0 && i > 2)
+				if err != nil || (after.Message != "") != wantMessage {
+					t.Fatalf("call %d: %+v err=%v", i, after, err)
+				}
+				if i == tc.limit {
+					if !slices.Equal(after.DisableTools, []string{"Glob"}) || after.Role != sdk.RoleUser {
+						t.Fatalf("restriction: %+v", after)
+					}
+				} else if len(after.DisableTools) > 0 {
+					t.Fatalf("unexpected restriction: %+v", after)
+				}
+				before, err := BeforeChat(t.Context(), ctx)
+				want := tc.limit > 0 && i >= tc.limit && tc.backup != ""
+				if err != nil || before.Stop != "" || (before.Request != nil && before.Request.Exhausted != "") != want {
+					t.Fatalf("call %d: %+v err=%v", i, before, err)
+				}
+			}
+		})
+	}
+}
+
+func TestSuccessLimitIndependentOfWarning(t *testing.T) {
+	ctx := sdk.BeforeChatContext{Backup: "Backup"}
+	ctx.PluginConfig = map[string]any{
+		"window": 6, "success_limit": 2,
+		"success_limits": map[string]any{"Read": 3, "Wait": 0},
+	}
+	call := sdk.ToolCall{Name: "Read", ArgsJSON: "{}", Result: "ok"}
+	for _, tc := range []struct {
+		middle sdk.ToolCall
+		want   bool
+	}{
+		{sdk.ToolCall{Name: "Ls", ArgsJSON: "{}", Result: "ok"}, false},
+		{sdk.ToolCall{Name: "Read", ArgsJSON: `{"path":"a"}`, Result: "ok"}, false},
+		{sdk.ToolCall{Name: "Read", ArgsJSON: "{}", Result: "new"}, false},
+		{sdk.ToolCall{Name: "Read", ArgsJSON: "{}", Result: "ok", Error: "busy"}, false},
+		{call, true},
+	} {
+		ctx.ToolHistory = []sdk.ToolCall{call, tc.middle, call}
+		after, _ := AfterToolExecution(t.Context(), sdk.AfterToolContext{Context: ctx.Context})
+		before, _ := BeforeChat(t.Context(), ctx)
+		if (len(after.DisableTools) > 0) != tc.want || (before.Request != nil) != tc.want {
+			t.Fatalf("middle=%+v after=%+v before=%+v", tc.middle, after, before)
+		}
+	}
+	wait := sdk.ToolCall{Name: "Wait", Result: "busy"}
+	ctx.ToolHistory = []sdk.ToolCall{wait, wait, wait}
+	if got, _ := BeforeChat(t.Context(), ctx); got.Request != nil {
+		t.Fatal("per-tool opt-out ignored")
+	}
+}
 
 func TestUnavailableAttempts(t *testing.T) {
 	ctx := sdk.BeforeChatContext{}
